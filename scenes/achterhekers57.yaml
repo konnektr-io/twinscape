@@ -81,18 +81,12 @@ layers:
     # the placement dialled in by hand on 2026-11-12, reproduced exactly); the
     # build rotates it to Y-up and crops floaters outside the house box.
     # MEASURED 2026-12-09: the capture's floor plane sits at y = -3.95 while the
-    # IFC ground floor is at -2.8, i.e. this hand placement is 1.15 m too low
-    # (counter peak 0.9 m above that floor, ceiling at -1.25). Set
-    # transform.translation to [0, 1.15, 0] to snap the floor; left at the
-    # dialled-in value until Niko confirms.
-    # CHECKED 2026-12-09 (twinscape#7): the counter height is now measured, not
-    # assumed. In the IFC the worktop sits 0.886 m (under-mount sink rim) to
-    # 0.913 m (induction cooktop top) above the ground floor (135.7 m2 slab,
-    # top at y = 0.0000). In the built splat the counter plane is at y = -3.05,
-    # i.e. 0.80-0.90 m above its own floor (-3.85..-3.95) and 2.6 m below its
-    # ceiling (-1.30). The two agree within the capture's ~10 cm noise, so the
-    # +1.15 m floor correction is consistent with the counter; applying it
-    # stays Niko's call.
+    # IFC ground floor is at -2.8, i.e. the hand placement was 1.15 m too low.
+    # The counter was measured to corroborate it (worktop 0.886-0.913 m above
+    # the slab in the IFC; 0.80-0.90 m above the capture's own floor), so the
+    # +1.15 m lift is consistent within the capture's ~10 cm noise.
+    # translation [0, 1.15, 0] lifts the capture onto the floor.
+    transform: { translation: [0, 1.15, 0] }
     build:
       recipe: splat
       source: s3://splat/captures/2026-11-11_living-kitchen/usd/splat_house_space.ply

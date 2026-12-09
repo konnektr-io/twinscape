@@ -21,11 +21,19 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
+
+# Browsers are usually in ~/.cache/ms-playwright; the harness sometimes points at
+# a different copy, so use the local one when it exists (makes the command work
+# with no env export).
+_local_browsers = Path.home() / ".cache" / "ms-playwright"
+if _local_browsers.is_dir():
+    os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(_local_browsers)
 
 ARGS = ["--enable-unsafe-swiftshader", "--use-gl=angle", "--use-angle=swiftshader", "--ignore-gpu-blocklist"]
 
