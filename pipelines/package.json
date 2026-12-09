@@ -1,0 +1,9 @@
+{
+  "name": "twinscape-pipeline-tools",
+  "private": true,
+  "description": "Node CLIs the Python recipes shell out to (glTF optimisation, splat conversion).",
+  "dependencies": {
+    "@gltf-transform/cli": "4.5.1",
+    "@playcanvas/splat-transform": "3.13.1"
+  }
+}

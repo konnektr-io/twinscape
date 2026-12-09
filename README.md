@@ -101,8 +101,11 @@ python tools/verify_e2e.py https://twinscape.local.raes.konnektr.io --splat
 `verify_e2e.py` asserts from inside the page (render counters, engine state),
 because a headless WebGL screenshot can be blank while the scene draws.
 
+## Licence
+
+Apache-2.0 — use, modify and sell; keep the notice.
+
 ## Status
 
 `v0.1` — working end to end on one house. Roadmap: GitHub issues labelled
-`backlog`. License: not decided yet (see the backlog) — all rights reserved
-until then.
+`backlog`. Licence: Apache-2.0.
