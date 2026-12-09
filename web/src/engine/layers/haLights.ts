@@ -55,8 +55,8 @@ export async function loadHaLightsLayer(ctx: LayerContext, def: LayerDef): Promi
   const anchor = ctx.layer(anchorLayerId);
   const idx = anchor?.index;
   const lamps: Lamp[] = [];
-  const bulbGeo = new THREE.SphereGeometry(0.09, 16, 12);
-  const haloGeo = new THREE.SphereGeometry(0.28, 16, 12);
+  const bulbGeo = new THREE.SphereGeometry(0.05, 16, 12);
+  const haloGeo = new THREE.SphereGeometry(0.16, 16, 12);
   let missing = 0;
 
   for (const b of bindings) {
@@ -82,7 +82,7 @@ export async function loadHaLightsLayer(ctx: LayerContext, def: LayerDef): Promi
     }
     const world = new THREE.Vector3(...local);
     if (anchor) world.applyMatrix4(anchor.root.matrixWorld);
-    const light = new THREE.PointLight(0xffe2b0, 0, 7, 1.6);
+    const light = new THREE.PointLight(0xffe2b0, 0, 14, 2);
     light.visible = false;
     light.position.copy(world);
     const bulb = new THREE.Mesh(bulbGeo, new THREE.MeshBasicMaterial({ color: 0x555a66 }));
@@ -90,7 +90,7 @@ export async function loadHaLightsLayer(ctx: LayerContext, def: LayerDef): Promi
     bulb.userData.entity = b.entity;
     const halo = new THREE.Mesh(
       haloGeo,
-      new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0, depthWrite: false }),
+      new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }),
     );
     halo.position.copy(world);
     halo.userData.entity = b.entity;
@@ -119,13 +119,15 @@ export async function loadHaLightsLayer(ctx: LayerContext, def: LayerDef): Promi
         const col = stateColor(s);
         l.light.color.copy(col);
         // night: lamps carry the scene; day: a subtle hint only
-        l.light.intensity = k * (night ? 6 : 1.5);
+        // physical decay (1/d^2): light pools under the fixture instead of
+        // lighting the whole room evenly
+        l.light.intensity = k * (night ? 16 : 8);
         // an invisible light is not compiled into shaders: only lamps that are on cost anything
         l.light.visible = k > 0;
-        (l.bulb.material as THREE.MeshBasicMaterial).color.copy(k > 0 ? col : new THREE.Color(0x555a66));
+        (l.bulb.material as THREE.MeshBasicMaterial).color.copy(k > 0 ? col : new THREE.Color(0x2b2f3a));
         const hm = l.halo.material as THREE.MeshBasicMaterial;
         hm.color.copy(col);
-        hm.opacity = k > 0 ? (night ? 0.35 : 0.18) * (0.5 + k / 2) : 0;
+        hm.opacity = k > 0 ? (night ? 0.22 : 0.1) * (0.5 + k / 2) : 0;
       }
       ctx.requestRender();
     },

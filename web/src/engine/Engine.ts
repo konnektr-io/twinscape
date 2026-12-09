@@ -186,9 +186,12 @@ export class Engine {
 
   setNight(night: boolean): void {
     this.night = night;
-    this.hemi.intensity = night ? 0.05 : 1.2;
+    // a dim moonlit fill so night reads as evening, not as a cut-out
+    this.hemi.intensity = night ? 0.16 : 1.2;
+    this.hemi.color.setHex(night ? 0x1b2740 : 0xffffff);
+    this.hemi.groundColor.setHex(night ? 0x070a10 : 0x3a2f2a);
     this.sun.intensity = night ? 0 : 1.6;
-    this.scene.environmentIntensity = night ? 0.03 : 1;
+    this.scene.environmentIntensity = night ? 0.06 : 1;
     this.scene.background = new THREE.Color(night ? 0x03050a : 0x0b111d);
     for (const l of this.layers.values()) l.onHaStates?.(this.haStates, night);
     this.requestRender();
