@@ -10,6 +10,7 @@ Asserts the load-bearing claims from the page itself, not from screenshots
 * the bathroom USD layer lands INSIDE the IFC house's bounds (frames agree)
 * picking a pixel over the house resolves to an IFC element with a GlobalId
 * storey isolation changes what is drawn
+* 'layer is visible' == 'draws triangles', including a layer hidden at load
 * HA: the lights layer placed every binding and the live link is up
 * optional: the splat layer loads and sits inside the house bounds
 * zero uncaught page errors
@@ -125,6 +126,46 @@ def main() -> int:
             time.sleep(0.5)
             txt = page.locator("[data-testid=inspector]").inner_text()
             check("inspector shows class + GlobalId", sel["key"] in txt and "Ifc" in txt, txt[:160])
+
+        # 'layer is visible' == 'draws triangles' (twinscape#7). Regression guard for
+        # the bathroom USD layer that loaded (40 meshes) yet drew nothing in a 2026-11
+        # capture: visibility must be honoured at load time, and a layer that was
+        # hidden while it loaded must draw the moment it is shown.
+        def drawn(pause: float = 1.2) -> int:
+            page.evaluate("() => window.__twinscape.engine.requestRender()")
+            time.sleep(pause)
+            return page.evaluate("() => window.__twinscape.engine.inspect().render.triangles")
+
+        def set_visible(lid: str, on: bool) -> None:
+            page.evaluate("([id, v]) => window.__twinscape.store.getState().setVisible(id, v)", [lid, on])
+
+        set_visible("house", False)
+        solo = drawn()
+        bath_rt = page.evaluate("() => window.__twinscape.store.getState().runtime.bathroom")
+        set_visible("bathroom", False)
+        blanked = drawn()
+        set_visible("bathroom", True)
+        again = drawn()
+        check("a visible layer draws triangles (bathroom alone in the frame)",
+              solo > 20000 and solo >= (bath_rt.get("triangles") or 0), {"drawn": solo, "bathroom": bath_rt})
+        check("hiding that layer removes its triangles", blanked < solo / 4, {"alone": solo, "hidden": blanked})
+        check("showing it again restores the drawing", again >= 0.9 * solo, {"alone": solo, "again": again})
+
+        # a layer that the manifest ships hidden is loaded lazily on first show: it
+        # must draw (not just be 'ready') once it is visible.
+        was_loaded = page.evaluate("() => !!window.__twinscape.store.getState().runtime['usd-stack']")
+        set_visible("usd-stack", True)
+        wait(page, "() => { const r = window.__twinscape.store.getState().runtime['usd-stack']; return r && r.phase === 'ready' }", 240, "usd-stack")
+        set_visible("house", False)
+        set_visible("bathroom", False)
+        lazy = drawn()
+        usd_rt = page.evaluate("() => window.__twinscape.store.getState().runtime['usd-stack']")
+        check("a layer hidden at load draws once shown", lazy > 20000,
+              {"loaded_at_start": was_loaded, "drawn": lazy, "usd": usd_rt})
+        set_visible("usd-stack", False)
+        set_visible("house", True)
+        set_visible("bathroom", True)
+        time.sleep(1)
 
         # storey isolation must change what is drawn
         before = page.evaluate("() => window.__twinscape.engine.inspect().render.triangles")
