@@ -1,4 +1,4 @@
-import type { HaState, IfcIndex, LayerStatus, PipelineRun, SceneDef } from "./types";
+import type { HaState, IfcIndex, LayerStatus, PipelineRun, SceneDef, SceneDebug } from "./types";
 
 const TOKEN_KEY = "twinscape.editToken";
 
@@ -36,6 +36,7 @@ export const api = {
   triggerBuild: (id: string, layer: string) =>
     fetch(`/api/scenes/${id}/layers/${layer}/build`, { method: "POST", headers: editHeaders() }).then(j<{ job: string }>),
   runs: (id: string) => fetch(`/api/pipelines?scene=${id}`).then(j<{ enabled: boolean; error?: string; runs: PipelineRun[] }>),
+  debugScene: (id: string) => fetch(`/api/scenes/${id}/debug`).then(j<SceneDebug>),
   runLogs: (name: string) => fetch(`/api/pipelines/${name}/logs`).then((r) => r.text()),
   assetUrl: (id: string, path: string) => `/api/scenes/${id}/assets/${path.replace(/^\//, "")}`,
   index: (id: string, path: string) => fetch(`/api/scenes/${id}/assets/${path}`).then(j<IfcIndex>),

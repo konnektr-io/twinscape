@@ -16,7 +16,7 @@ from twinscape_pipelines import storage
 from . import __version__
 from .ha import HomeAssistant, bound_entities
 from .jobs import Jobs
-from .scenes import SceneError, SceneStore, asset_uri, default_refs, layer_status, validate
+from .scenes import SceneError, SceneStore, asset_uri, build_owner, debug_layer, default_refs, layer_status, validate
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("twinscape")
@@ -119,6 +119,34 @@ def layer_build_report(scene_id: str, layer_id: str) -> Response:
     except Exception:  # noqa: BLE001
         raise HTTPException(404, "never built") from None
     return Response(data, media_type="application/json", headers={"cache-control": "no-cache"})
+
+
+@app.get("/api/scenes/{scene_id}/debug")
+def scene_debug(scene_id: str) -> dict:
+    """Everything the debug panel needs in one read: build manifests, freshness, last run.
+
+    Reads the manifests and source heads itself so the panel shows the built ETag
+    next to the current one, and the newest job per layer, without a second round.
+    """
+    sc = _scene(scene_id)
+    reports: dict[str, dict | None] = {}
+    current: dict[str, dict | None] = {}
+    for lay in sc["layers"]:
+        if lay.get("kind") == "ha-lights":
+            continue
+        owner = build_owner(lay)
+        try:
+            reports[owner] = json.loads(storage.get_bytes(asset_uri(sc, f"layers/{owner}/build.json")))
+        except Exception:  # noqa: BLE001
+            reports[owner] = None
+        src = (reports[owner] or {}).get("source") or ""
+        if src.startswith("s3://"):
+            try:
+                current[owner] = storage.head(src)
+            except Exception:  # noqa: BLE001
+                current[owner] = None
+    return {"pipelines": {"enabled": jobs.enabled, "error": jobs.error, "namespace": jobs.namespace},
+            "layers": debug_layer(sc, reports, current, jobs.runs(scene_id))}
 
 
 @app.api_route("/api/scenes/{scene_id}/assets/{path:path}", methods=["GET", "HEAD"])

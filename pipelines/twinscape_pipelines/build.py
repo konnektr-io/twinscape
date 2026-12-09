@@ -24,6 +24,7 @@ import hashlib
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -153,6 +154,66 @@ def recipe_splat(steps: Steps, src: Path, work: Path, opts: dict) -> dict[str, P
 
 RECIPES = {"ifc": recipe_ifc, "usd": recipe_usd, "gltf": recipe_gltf, "splat": recipe_splat}
 CONTENT_TYPES = {".glb": "model/gltf-binary", ".json": "application/json", ".spz": "application/octet-stream"}
+STAT_KEYS = ("meshes", "primitives", "triangles", "textures", "images")
+
+
+def glb_stats(path: Path) -> dict[str, int | None]:
+    """Mesh/primitive/texture counts for a glTF/GLB, read from its JSON chunk.
+
+    Deliberately dependency-free: the build job must not need a parser installed
+    to report what it produced, and the numbers are what the debug panel diffs.
+    Non-glTF outputs (index.json, splat.spz) carry no counts.
+    """
+    stats = {k: None for k in STAT_KEYS}
+    data = path.read_bytes()
+    if data[:4] != b"glTF":
+        return stats
+    try:
+        jlen, jtype = struct.unpack_from("<I4s", data, 12)
+        if jtype != b"JSON":
+            return stats
+        doc = json.loads(data[20:20 + jlen])
+    except (struct.error, ValueError, KeyError):
+        return stats
+    meshes = doc.get("meshes") or []
+    accessors = doc.get("accessors") or []
+
+    def triangles(primitive: dict) -> int:
+        if "indices" in primitive:
+            count = accessors[primitive["indices"]]["count"]
+        else:
+            count = accessors[primitive["attributes"]["POSITION"]]["count"]
+        return count // 3  # glTF primitives are triangles; non-indexed are the exception
+
+    stats["meshes"] = len(meshes)
+    stats["primitives"] = sum(len(m.get("primitives") or []) for m in meshes)
+    stats["triangles"] = sum(triangles(p) for m in meshes for p in (m.get("primitives") or []))
+    stats["textures"] = len(doc.get("textures") or [])
+    stats["images"] = len(doc.get("images") or [])
+    return stats
+
+
+def compute_diff(prev: dict | None, new: dict) -> dict | None:
+    """Per-output before/after for size and mesh stats, between two build manifests.
+
+    Returns None when there is no previous manifest (first build) or nothing to
+    compare. Missing counts on either side stay None rather than being read as 0,
+    so a pre-stats build never looks like it lost geometry.
+    """
+    if not prev:
+        return None
+    before = prev.get("outputs") or {}
+    after = new.get("outputs") or {}
+    rows = []
+    for name in sorted(set(before) | set(after)):
+        a, b = before.get(name) or {}, after.get(name) or {}
+        row: dict[str, dict] = {"output": name}
+        for key in ("bytes", *STAT_KEYS):
+            av, bv = a.get(key), b.get(key)
+            both = isinstance(av, (int, float)) and isinstance(bv, (int, float))
+            row[key] = {"before": av, "after": bv, "delta": (bv - av) if both else None}
+        rows.append(row)
+    return {"previous_finished": prev.get("finished"), "outputs": rows}
 
 
 def build_layer(scene: dict, layer: dict, publish: bool = True, keep: Path | None = None) -> dict:
@@ -166,6 +227,14 @@ def build_layer(scene: dict, layer: dict, publish: bool = True, keep: Path | Non
                     "started": started.isoformat(), "host": os.uname().nodename}
     if b["source"].startswith("s3://"):
         report["sourceHead"] = storage.head(b["source"])
+    # Keep the previous manifest for the diff. Store only the diff, never the whole
+    # previous report — nesting reports would double the manifest on every build.
+    prev: dict | None = None
+    if publish:
+        try:
+            prev = json.loads(storage.get_bytes(layer_uri(scene, layer["id"], "build.json")))
+        except Exception:  # noqa: BLE001
+            prev = None
     steps = Steps()
     work = Path(tempfile.mkdtemp(prefix=f"tsp-{layer['id']}-", dir=os.environ.get("TMPDIR")))
     try:
@@ -175,12 +244,16 @@ def build_layer(scene: dict, layer: dict, publish: bool = True, keep: Path | Non
         report["outputs"] = {}
         for name, path in outputs.items():
             rec = {"bytes": path.stat().st_size, "sha256": _sha(path)}
+            # Counts come from the artifact itself, so the debug panel can diff
+            # geometry without re-reading the scene or the source.
+            rec.update({k: v for k, v in glb_stats(path).items() if v is not None})
             if publish:
                 uri = layer_uri(scene, layer["id"], name)
                 steps.run(f"publish {name}", fn=lambda p=path, u=uri, n=name: storage.put(
                     p, u, CONTENT_TYPES.get(Path(n).suffix), {"sha256": rec["sha256"]}))
                 rec["uri"] = uri
             report["outputs"][name] = rec
+        report["diff"] = compute_diff(prev, report)
         report["status"] = "ok"
     except Exception as exc:  # noqa: BLE001
         report["status"] = "failed"
@@ -201,6 +274,9 @@ def build_layer(scene: dict, layer: dict, publish: bool = True, keep: Path | Non
                 shutil.copy2(f, keep / f.name)
         shutil.rmtree(work, ignore_errors=True)
         print(json.dumps({k: report.get(k) for k in ("layer", "status", "seconds", "outputs", "error")}, indent=2))
+        if report.get("diff"):
+            print("diff vs previous build:")
+            print(json.dumps(report["diff"], indent=2))
     return report
 
 

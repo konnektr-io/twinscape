@@ -131,18 +131,69 @@ def asset_uri(scene: dict, path: str) -> str:
     return f"s3://{st['bucket']}/{st['prefix'].strip('/')}/{path}"
 
 
+def build_owner(layer: dict) -> str:
+    """The layer whose build produces this layer's assets (a derived layer has no recipe)."""
+    if layer.get("build"):
+        return layer["id"]
+    asset = layer.get("asset", "")
+    if asset.startswith("layers/"):
+        return asset.split("/")[1]
+    return layer["id"]
+
+
+def debug_layer(scene: dict, reports: dict[str, dict | None],
+                current: dict[str, dict | None], runs: list[dict]) -> dict[str, dict]:
+    """Assemble the debug panel's per-layer view from already-read build manifests.
+
+    Pure: the caller does the storage reads and passes build reports keyed by build
+    owner, the current source heads keyed by build owner, and the job runs (newest
+    first). Keeping this free of I/O makes the empty/stale/last-run rules testable.
+    """
+    last: dict[str, dict] = {}
+    for r in runs:
+        last.setdefault(r.get("layer") or "", r)
+    out: dict[str, dict] = {}
+    for lay in scene["layers"]:
+        if lay.get("kind") == "ha-lights":
+            continue
+        lid = lay["id"]
+        owner = build_owner(lay)
+        rep = reports.get(owner)
+        entry: dict[str, Any] = {"id": lid, "buildLayer": owner, "kind": lay.get("kind")}
+        if rep is None:
+            entry["build"] = None
+            entry["state"] = "never-built" if lay.get("build") else "static"
+        else:
+            src = rep.get("source") or ""
+            built = (rep.get("sourceHead") or {}).get("etag")
+            entry["build"] = {
+                "status": rep.get("status"), "finished": rep.get("finished"),
+                "seconds": rep.get("seconds"), "recipe": rep.get("recipe"),
+                "source": src, "error": rep.get("error"),
+                "sourceHead": rep.get("sourceHead"), "outputs": rep.get("outputs"),
+                "diff": rep.get("diff"),
+            }
+            cur = current.get(owner)
+            if src.startswith("s3://") and built and cur:
+                entry["sourceNow"] = {"etag": cur["etag"], "lastModified": cur.get("lastModified"),
+                                     "size": cur.get("size")}
+                entry["stale"] = cur["etag"] != built
+            elif src.startswith("s3://"):
+                entry["sourceError"] = "source unavailable"
+        entry["lastRun"] = last.get(lid)
+        out[lid] = entry
+    return out
+
+
 def layer_status(scene: dict, layer: dict) -> dict[str, Any]:
     """Build report summary + freshness against the source object."""
     lid = layer["id"]
-    build_owner = lid
-    # a layer without its own recipe can be produced by another layer's build (rooms <- house)
-    if not layer.get("build") and layer.get("asset", "").startswith("layers/"):
-        build_owner = layer["asset"].split("/")[1]
-    out: dict[str, Any] = {"buildLayer": build_owner}
+    owner = build_owner(layer)
+    out: dict[str, Any] = {"buildLayer": owner}
     try:
-        rep = json.loads(storage.get_bytes(asset_uri(scene, f"layers/{build_owner}/build.json")))
+        rep = json.loads(storage.get_bytes(asset_uri(scene, f"layers/{owner}/build.json")))
     except Exception:  # noqa: BLE001
-        out["state"] = "never-built" if layer.get("build") or build_owner != lid else "static"
+        out["state"] = "never-built" if layer.get("build") or owner != lid else "static"
         return out
     out.update({k: rep.get(k) for k in ("status", "finished", "seconds", "recipe", "source", "error")})
     out["outputs"] = {k: {"bytes": v.get("bytes"), "sha256": (v.get("sha256") or "")[:12]}
