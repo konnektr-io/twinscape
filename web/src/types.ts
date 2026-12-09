@@ -118,6 +118,45 @@ export interface PipelineRun {
   finished: string | null;
 }
 
+export interface BuildOutputs {
+  bytes: number;
+  sha256: string;
+  meshes?: number | null;
+  primitives?: number | null;
+  triangles?: number | null;
+  textures?: number | null;
+  images?: number | null;
+}
+
+export interface DiffStat { before: number | null; after: number | null; delta: number | null }
+
+export interface BuildDiffRow { output: string; bytes: DiffStat; meshes: DiffStat; primitives: DiffStat; triangles: DiffStat; textures: DiffStat; images: DiffStat }
+
+export interface BuildDiff { previous_finished: string | null; outputs: BuildDiffRow[] }
+
+export interface LayerDebug {
+  id: string;
+  buildLayer: string;
+  kind: string;
+  state?: "never-built" | "static" | string;
+  build: {
+    status: string; finished: string | null; seconds: number | null; recipe: string;
+    source: string; error: string | null;
+    sourceHead: { etag: string; size: number; lastModified: string } | null;
+    outputs: Record<string, BuildOutputs>;
+    diff: BuildDiff | null;
+  } | null;
+  sourceNow?: { etag: string; lastModified: string; size: number };
+  stale?: boolean;
+  sourceError?: string;
+  lastRun: PipelineRun | null;
+}
+
+export interface SceneDebug {
+  pipelines: { enabled: boolean; error?: string; namespace?: string };
+  layers: Record<string, LayerDebug>;
+}
+
 /** What the engine knows about a layer at runtime (for the Layers + Debug panels). */
 export interface LayerRuntime {
   phase: "idle" | "loading" | "ready" | "error";

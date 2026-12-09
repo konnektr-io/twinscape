@@ -5,7 +5,7 @@ import { api } from "../api";
 import { brightness01, isOn, stateColor } from "../engine/layers/haLights";
 import { Badge, Btn, cx, fmtBytes, NumInput, Section } from "../lib/ui";
 import { useStore } from "../store";
-import type { IfcIndex, LayerDef, PipelineRun, Vec3 } from "../types";
+import type { BuildDiff, BuildDiffRow, IfcIndex, LayerDebug, LayerDef, PipelineRun, SceneDebug, Vec3 } from "../types";
 import { engineRef } from "./Viewport";
 
 function useIndex(): IfcIndex | undefined {
@@ -366,11 +366,20 @@ export function DebugPanel() {
   const frame = useStore((s) => s.frame);
   const runtime = useStore((s) => s.runtime);
   const errors = useStore((s) => s.errors);
+  const sceneId = useStore((s) => s.sceneId)!;
   const [opts, setOpts] = useState({ boxes: false, axes: false, wireframe: false });
   const [srv, setSrv] = useState<Record<string, any> | null>(null);
+  const [dbg, setDbg] = useState<SceneDebug | null>(null);
   useEffect(() => {
     api.status().then(setSrv).catch(() => undefined);
   }, []);
+  useEffect(() => {
+    let alive = true;
+    const tick = () => api.debugScene(sceneId).then((d) => alive && setDbg(d)).catch(() => undefined);
+    tick();
+    const t = setInterval(tick, 5000);
+    return () => { alive = false; clearInterval(t); };
+  }, [sceneId]);
   const toggle = (k: keyof typeof opts) => {
     const n = { ...opts, [k]: !opts[k] };
     setOpts(n);
@@ -405,10 +414,117 @@ export function DebugPanel() {
           <div>pipelines {srv.pipelines?.enabled ? `on (${srv.pipelines.namespace})` : `off — ${srv.pipelines?.error ?? "no image"}`}</div>
         </div>
       )}
+      <BuildProvenance dbg={dbg} />
       {!!errors.length && (
         <pre className="mt-2 max-h-40 overflow-auto rounded bg-black/50 p-1.5 text-[10px] text-rose-300" data-testid="error-log">{errors.join("\n")}</pre>
       )}
     </Section>
+  );
+}
+
+function deltaText(d: number | null): string {
+  if (d == null) return "";
+  return `${d > 0 ? "+" : ""}${d.toLocaleString()}`;
+}
+
+function deltaClass(d: number | null): string {
+  if (d == null) return "text-slate-500";
+  return d > 0 ? "text-rose-300" : d < 0 ? "text-sky-300" : "text-slate-500";
+}
+
+function pair(s: { before: number | null; after: number | null; delta: number | null }): string {
+  const f = (v: number | null) => (v == null ? "—" : v.toLocaleString());
+  return `${f(s.before)}→${f(s.after)}`;
+}
+
+function DiffTable({ diff }: { diff: BuildDiff }) {
+  return (
+    <table className="mt-1 w-full text-[10px]">
+      <thead className="text-left text-slate-500">
+        <tr>
+          <th className="py-0.5 pr-1 font-normal">output</th>
+          <th className="py-0.5 pr-1 text-right font-normal">size before→after</th>
+          <th className="py-0.5 pr-1 text-right font-normal">tris</th>
+          <th className="py-0.5 pr-1 text-right font-normal">tex</th>
+          <th className="py-0.5 text-right font-normal">meshes</th>
+        </tr>
+      </thead>
+      <tbody>
+        {diff.outputs.map((r: BuildDiffRow) => (
+          <tr key={r.output} className="text-slate-300">
+            <td className="truncate py-0.5 pr-1">{r.output}</td>
+            <td className="py-0.5 pr-1 text-right">
+              {pair(r.bytes)} <span className={deltaClass(r.bytes.delta)}>{deltaText(r.bytes.delta)}</span>
+            </td>
+            <td className="py-0.5 pr-1 text-right">
+              {pair(r.triangles)} <span className={deltaClass(r.triangles.delta)}>{deltaText(r.triangles.delta)}</span>
+            </td>
+            <td className="py-0.5 pr-1 text-right">
+              {pair(r.textures)} <span className={deltaClass(r.textures.delta)}>{deltaText(r.textures.delta)}</span>
+            </td>
+            <td className="py-0.5 text-right">
+              {pair(r.meshes)} <span className={deltaClass(r.meshes.delta)}>{deltaText(r.meshes.delta)}</span>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function BuildLayer({ l }: { l: LayerDebug }) {
+  const b = l.build;
+  const last = l.lastRun;
+  const when = (iso: string | null) => (iso ? iso.slice(0, 19).replace("T", " ") : "—");
+  return (
+    <div className="rounded border border-slate-800 bg-slate-900/40 p-2" data-testid={`debug-build-${l.id}`}>
+      <div className="flex items-center gap-2">
+        <span className="text-xs text-slate-200">{l.id}</span>
+        {b ? <Badge state={b.status} /> : <Badge state="idle">never built</Badge>}
+        {l.stale && <Badge state="stale">source changed</Badge>}
+        {b?.seconds != null && <span className="text-[10px] text-slate-500">{b.seconds}s · {b.recipe}</span>}
+      </div>
+      {b?.error && <div className="mt-1 text-[10px] text-rose-300">{b.error}</div>}
+      {l.sourceError && <div className="mt-1 text-[10px] text-amber-300">{l.sourceError}</div>}
+      <div className="mt-1 grid grid-cols-2 gap-x-2 gap-y-0.5 text-[10px] text-slate-400">
+        <span>built source <span className="text-slate-300">{(b?.sourceHead?.etag ?? "—").slice(0, 12)}</span></span>
+        <span>current source <span className="text-slate-300">{(l.sourceNow?.etag ?? "—").slice(0, 12)}</span></span>
+        <span>last run <span className="text-slate-300">{last ? `${last.state} · ${when(last.finished ?? last.started)}` : "—"}</span></span>
+        <span>finished <span className="text-slate-300">{when(b?.finished ?? null)}</span></span>
+      </div>
+      {b?.diff ? (
+        <DiffTable diff={b.diff} />
+      ) : b ? (
+        <div className="mt-1 text-[10px] text-slate-500">first build — no previous manifest to diff against</div>
+      ) : null}
+    </div>
+  );
+}
+
+function BuildProvenance({ dbg }: { dbg: SceneDebug | null }) {
+  if (!dbg) return <div className="mt-2 text-[11px] text-slate-500">loading build provenance…</div>;
+  const layers = Object.values(dbg.layers);
+  if (!dbg.pipelines.enabled) {
+    return (
+      <div className="mt-2 rounded border border-amber-700/40 bg-amber-950/20 p-2 text-[11px] text-amber-200" data-testid="debug-empty">
+        <div className="font-medium">Pipelines off — nothing has built</div>
+        <div className="mt-1 text-amber-100/70">{dbg.pipelines.error ?? "no cluster access, job image or secrets configured"}</div>
+        <div className="mt-1 text-amber-100/50">A build runs as a Kubernetes Job (same image, `tsp build`); the web pod only triggers it. Set TWINSCAPE_IMAGE and the job secrets to enable builds.</div>
+      </div>
+    );
+  }
+  if (!layers.some((l) => l.build)) {
+    return (
+      <div className="mt-2 rounded border border-slate-800 bg-slate-900/40 p-2 text-[11px] text-slate-400" data-testid="debug-empty">
+        Nothing has run yet — no layer build manifest. Rebuild a layer (Layers → rebuild, or Pipelines → hammer) to produce one.
+      </div>
+    );
+  }
+  return (
+    <div className="mt-2 space-y-2">
+      <div className="text-[10px] uppercase tracking-wider text-slate-500">build provenance · diff vs previous build</div>
+      {layers.map((l) => <BuildLayer key={l.id} l={l} />)}
+    </div>
   );
 }
 
