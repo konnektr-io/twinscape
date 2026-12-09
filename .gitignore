@@ -1,0 +1,10 @@
+node_modules/
+dist/
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+build/
+*secret*
+!**/*secret*.example.yaml
+.env
