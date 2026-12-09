@@ -1,0 +1,127 @@
+# Twinscape scene manifest — Achterhekers 57 (Niko's house).
+#
+# ONE file describes the whole scene: where every layer's artifact lives, how it
+# is (re)built from its source, where it sits in the site frame, which Home
+# Assistant entities drive it, and which views exist. The live copy is
+# s3://bim/twinscape/achterhekers57/scene.yaml (edited from the Studio); this
+# file is the seed and the reference.
+#
+# SITE FRAME: glTF convention — Y-up, metres. It is the USD house stack's frame
+# (cad/scene/house_metric.usda: IFC millimetres x 0.001, translated by
+# (107.275, 44.26, -2.8) Z-up so the first floor is at height 0), rotated to
+# Y-up. Anything converted from that USD stack is already in this frame;
+# the IFC-derived layers are placed into it by `transform`.
+format: twinscape.scene/1
+id: achterhekers57
+title: Achterhekers 57
+storage:
+  bucket: bim
+  prefix: twinscape/achterhekers57
+
+camera:
+  position: [-14, 14, 22]
+  target: [-2, 0, 2]
+
+layers:
+  - id: house
+    title: House (IFC)
+    group: Building
+    kind: gltf
+    asset: layers/house/model.glb
+    index: layers/house/index.json        # rooms, storeys, fixtures, psets
+    visible: true
+    # IFC world (glTF Y-up) -> site frame. Z-up (107.275, 44.26, -2.8) == Y-up (107.275, -2.8, -44.26)
+    transform: { translation: [107.275, -2.8, -44.26] }
+    hide:
+      storeys: [Maaiveld]                 # the 92 site meshes the USD stack also deactivates
+    build:
+      recipe: ifc
+      source: s3://bim/model/Achterhekers57.ifc
+
+  - id: rooms
+    title: Rooms (IfcSpace volumes)
+    group: Building
+    kind: gltf
+    asset: layers/house/spaces.glb        # produced by the `house` build
+    index: layers/house/index.json
+    visible: false
+    pickable: true
+    style: { opacity: 0.18, color: "#7aa2ff", depthWrite: false }
+    transform: { translation: [107.275, -2.8, -44.26] }
+
+  - id: bathroom
+    title: Bathroom design (USD)
+    group: Design
+    kind: gltf
+    asset: layers/bathroom/model.glb
+    visible: true
+    build:
+      recipe: usd
+      source: s3://bim/scenes/achterhekers57/web/achterhekers57_flat.usdz
+      options: { roots: [/Bathroom], maxTexture: 2048 }
+
+  - id: usd-stack
+    title: Whole USD stack (comparison)
+    group: Design
+    kind: gltf
+    asset: layers/usd-stack/model.glb
+    visible: false
+    build:
+      recipe: usd
+      source: s3://bim/scenes/achterhekers57/web/achterhekers57_flat.usdz
+      options: { maxTexture: 2048 }
+
+  - id: splat-living-kitchen
+    title: Living + kitchen (splat, 2026-11-11)
+    group: Captures
+    kind: splat
+    asset: layers/splat-living-kitchen/splat.spz
+    visible: false
+    # The capture was baked into the Z-up house frame (splat_house_space.ply ==
+    # the placement dialled in by hand on 2026-11-12, reproduced exactly); the
+    # build rotates it to Y-up and crops floaters outside the house box.
+    # MEASURED 2026-12-09: the capture's floor plane sits at y = -3.95 while the
+    # IFC ground floor is at -2.8, i.e. this hand placement is 1.15 m too low
+    # (counter peak 0.9 m above that floor, ceiling at -1.25). Set
+    # transform.translation to [0, 1.15, 0] to snap the floor; left at the
+    # dialled-in value until Niko confirms.
+    build:
+      recipe: splat
+      source: s3://splat/captures/2026-11-11_living-kitchen/usd/splat_house_space.ply
+      options: { actions: ["-r", "90,0,0", "-B", "-21,-6,-12,12,6,23"] }
+
+  - id: lights
+    title: Home Assistant lights
+    group: Live
+    kind: ha-lights
+    visible: true
+
+# Home Assistant bindings. `fixture` is an IFC GlobalId from the house index;
+# `space` a room name from it; `position` a point in the bound layer's frame.
+# `confidence: suggested` = matched by name/area, not confirmed by Niko.
+bindings:
+  layer: house
+  lights:
+    - { entity: light.wc, fixture: "3zADCEUBn4Zgj8zRYLr$c5", confidence: suggested }
+    - { entity: light.nodered_ac7f9c245192bd25, fixture: "3zADCEUBn4Zgj8zRYLr$fl", confidence: suggested }   # Inkom
+    - { entity: light.woonkamer_plafond, fixture: "3zADCEUBn4Zgj8zRYLr$Wr", confidence: suggested }
+    - { entity: light.woonkamer_vloerlamp, space: Woonkamer, confidence: suggested }
+    - { entity: light.eetkamer_plafond, fixture: "3zADCEUBn4Zgj8zRYLr$X1", confidence: suggested }
+    - { entity: light.nodered_34af65eafef6a14b, fixture: "3zADCEUBn4Zgj8zRYLr$YU", confidence: suggested }  # Keuken wand
+    - { entity: light.keuken_eiland1, fixture: "3J$MTd15LD38GCHB467DpP", confidence: suggested }
+    - { entity: light.keuken_eiland2, fixture: "12eDf_tpj7pACc9iDrWfie", confidence: suggested }
+    - { entity: light.keuken_eiland3, fixture: "12eDf_tpj7pACc9iDrWflp", confidence: suggested }
+    - { entity: light.garage, fixture: "3P7Aa8l3z7NBaWQc2_trRG", confidence: suggested }
+    - { entity: light.slaapkamer, fixture: "0GD3OIwsT0H90nCLpLsdRJ", confidence: suggested }       # Slaapkamer 1?
+    - { entity: light.0x0017880102ac9da8, fixture: "3cePWbiR1ArvhFZYsmXy$3", confidence: suggested } # zolder ledstrip
+
+views:
+  studio:
+    title: Studio
+    panels: [layers, inspector, lights, pipelines, debug]
+  home:
+    title: Home
+    panels: [lights, storeys]
+    layers: [house, lights]
+    lighting: night
+    chrome: minimal

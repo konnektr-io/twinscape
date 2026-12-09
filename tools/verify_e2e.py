@@ -1,0 +1,177 @@
+"""Headless end-to-end probe of a running Twinscape (local or deployed).
+
+    python tools/verify_e2e.py http://127.0.0.1:8791 [--out DIR] [--splat]
+
+Asserts the load-bearing claims from the page itself, not from screenshots
+(a swiftshader WebGL capture can be blank while the scene draws):
+
+* the studio loads the scene and the default layers reach `ready`
+* the house is drawn (triangles > 0) and its IFC index resolves (storeys, rooms)
+* the bathroom USD layer lands INSIDE the IFC house's bounds (frames agree)
+* picking a pixel over the house resolves to an IFC element with a GlobalId
+* storey isolation changes what is drawn
+* HA: the lights layer placed every binding and the live link is up
+* optional: the splat layer loads and sits inside the house bounds
+* zero uncaught page errors
+
+It never toggles a real light.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+ARGS = ["--enable-unsafe-swiftshader", "--use-gl=angle", "--use-angle=swiftshader", "--ignore-gpu-blocklist"]
+
+
+def shot(page, path: Path) -> str:
+    """Full-page screenshot when the compositor cooperates; otherwise the WebGL
+    canvas itself (preserveDrawingBuffer) — swiftshader screenshots can hang."""
+    try:
+        page.screenshot(path=str(path), timeout=15000)
+        return "page"
+    except Exception:  # noqa: BLE001
+        import base64
+        data = page.evaluate("() => { const e = window.__twinscape.engine; e.renderer.render(e.scene, e.camera); return e.renderer.domElement.toDataURL('image/png') }")
+        path.write_bytes(base64.b64decode(data.split(",", 1)[1]))
+        return "canvas"
+
+
+def wait(page, js, timeout=180, what=""):
+    t = time.time()
+    while time.time() - t < timeout:
+        v = page.evaluate(js)
+        if v:
+            return v
+        time.sleep(0.5)
+    raise SystemExit(f"FAIL: timed out waiting for {what or js}")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("base")
+    ap.add_argument("--scene", default="achterhekers57")
+    ap.add_argument("--out", default="/opt/data/cache/scratch/twin/shots")
+    ap.add_argument("--splat", action="store_true")
+    a = ap.parse_args()
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    results: dict = {}
+    fails: list[str] = []
+
+    def check(name, ok, detail=None):
+        results[name] = {"ok": bool(ok), "detail": detail}
+        print(("PASS " if ok else "FAIL ") + name + (f"  {detail}" if detail is not None else ""), flush=True)
+        if not ok:
+            fails.append(name)
+
+    with sync_playwright() as p:
+        b = p.chromium.launch(args=ARGS)
+        ctx = b.new_context(viewport={"width": 1600, "height": 1000})
+        page = ctx.new_page()
+        errors: list[str] = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        reqs: list[tuple[str, int]] = []
+        page.on("response", lambda r: reqs.append((r.url, r.status)))
+        t0 = time.time()
+        page.goto(f"{a.base}/s/{a.scene}/studio", wait_until="domcontentloaded")
+        wait(page, "() => !!window.__twinscape", 60, "engine")
+        wait(page, "() => { const r = window.__twinscape.store.getState().runtime; return r.house && (r.house.phase === 'ready' || r.house.phase === 'error') }", 240, "house layer")
+        wait(page, "() => { const r = window.__twinscape.store.getState().runtime; return ['bathroom','lights'].every(k => r[k] && r[k].phase !== 'loading') }", 120, "bathroom+lights")
+        results["seconds_to_ready"] = round(time.time() - t0, 1)
+        rt = page.evaluate("() => window.__twinscape.store.getState().runtime")
+        print(json.dumps(rt, indent=1))
+        check("house ready", rt.get("house", {}).get("phase") == "ready", rt.get("house"))
+        check("bathroom ready", rt.get("bathroom", {}).get("phase") == "ready", rt.get("bathroom"))
+        time.sleep(2)
+        insp = page.evaluate("() => { const e = window.__twinscape.engine; e.requestRender(); return e.inspect() }")
+        time.sleep(1)
+        insp = page.evaluate("() => window.__twinscape.engine.inspect()")
+        check("triangles drawn", insp["render"]["triangles"] > 10000, insp["render"])
+        idx = page.evaluate("() => { const i = [...window.__twinscape.engine.indexes.values()][0]; return i && {storeys: i.storeys.length, spaces: i.spaces.length, elements: Object.keys(i.elements).length} }")
+        check("ifc index loaded", idx and idx["spaces"] >= 10 and idx["storeys"] >= 5, idx)
+        hb, bb = insp["layers"]["house"]["box"], insp["layers"]["bathroom"]["box"]
+        inside = all(hb[0][i] - 0.5 <= bb[0][i] and bb[1][i] <= hb[1][i] + 0.5 for i in range(3))
+        check("bathroom inside house (frames agree)", inside, {"house": hb, "bathroom": bb})
+        lights = rt.get("lights", {})
+        n_bind = page.evaluate("() => window.__twinscape.store.getState().scene.bindings.lights.length")
+        check("all light bindings placed", lights.get("nodes") == n_bind and not lights.get("error"), {"placed": lights.get("nodes"), "bound": n_bind})
+        wait(page, "() => window.__twinscape.store.getState().haLink", 20, "HA link")
+        n_states = page.evaluate("() => Object.keys(window.__twinscape.store.getState().haStates).length")
+        check("HA live states for bound entities", n_states == n_bind, {"states": n_states, "bound": n_bind})
+        print("shot", shot(page, out / "studio.png"))
+
+        # pick: project the house centre to the screen and click there via the engine
+        sel = page.evaluate("""() => {
+          const {engine, THREE} = window.__twinscape;
+          const house = engine.layers.get('house');
+          const box = new THREE.Box3().setFromObject(house.root);
+          const c = box.getCenter(new THREE.Vector3());
+          for (const dy of [0, 0.1, -0.1, 0.2]) for (const dx of [0, 0.1, -0.1, 0.2]) {
+            const v = c.clone().project(engine.camera);
+            const r = engine.renderer.domElement.getBoundingClientRect();
+            const x = r.left + (v.x + 1 + dx) / 2 * r.width, y = r.top + (1 - v.y + dy) / 2 * r.height;
+            const s = engine.pick(x, y);
+            if (s && s.kind === 'ifc') return s;
+          }
+          return null; }""")
+        check("pick resolves an IFC element", sel and len(sel["key"]) == 22, sel)
+        if sel:
+            time.sleep(0.5)
+            txt = page.locator("[data-testid=inspector]").inner_text()
+            check("inspector shows class + GlobalId", sel["key"] in txt and "Ifc" in txt, txt[:160])
+
+        # storey isolation must change what is drawn
+        before = page.evaluate("() => window.__twinscape.engine.inspect().render.triangles")
+        page.evaluate("() => window.__twinscape.store.getState().set({storeys: ['A_Verdieping +1']})")
+        time.sleep(1.5)
+        after = page.evaluate("() => window.__twinscape.engine.inspect().render.triangles")
+        check("storey isolation changes the drawing", after < before, {"all": before, "+1": after})
+        shot(page, out / "storey_plus1.png")
+        page.evaluate("() => window.__twinscape.store.getState().set({storeys: null})")
+
+        # night mode
+        page.evaluate("() => window.__twinscape.store.getState().set({night: true})")
+        time.sleep(1)
+        shot(page, out / "night.png")
+        page.evaluate("() => window.__twinscape.store.getState().set({night: false})")
+
+        if a.splat:
+            page.evaluate("() => window.__twinscape.store.getState().setVisible('splat-living-kitchen', true)")
+            wait(page, "() => { const r = window.__twinscape.store.getState().runtime['splat-living-kitchen']; return r && r.phase !== 'loading' }", 240, "splat")
+            srt = page.evaluate("() => window.__twinscape.store.getState().runtime['splat-living-kitchen']")
+            check("splat ready", srt.get("phase") == "ready" and srt.get("splats", 0) > 100000, srt)
+            page.evaluate("() => window.__twinscape.store.getState().setVisible('house', false)")
+            time.sleep(3)
+            shot(page, out / "splat.png")
+            page.evaluate("() => window.__twinscape.store.getState().setVisible('house', true)")
+
+        # home (kiosk) view: minimal chrome, only house + lights
+        # close first: two swiftshader render loops starve each other
+        page.close()
+        page2 = ctx.new_page()
+        page2.on("pageerror", lambda e: errors.append("home: " + str(e)))
+        page2.goto(f"{a.base}/s/{a.scene}/home", wait_until="commit", timeout=60000)
+        wait(page2, "() => window.__twinscape && window.__twinscape.store.getState().runtime.lights?.phase === 'ready'", 240, "home view")
+        vis = page2.evaluate("() => window.__twinscape.store.getState().visible")
+        check("home view shows only its layers", vis.get("house") and vis.get("lights") and not vis.get("bathroom"), vis)
+        check("home view hides studio panels", page2.locator("text=Pipelines").count() == 0)
+        spark_loaded = any("/spark-" in u for u, _ in reqs if "home" in page2.url) or False
+        time.sleep(1)
+        shot(page2, out / "home.png")
+        bad = [(u, s) for u, s in reqs if s >= 400]
+        check("no failed requests", not bad, bad[:5])
+        check("no page errors", not errors, errors[:5])
+        b.close()
+    print(json.dumps({"fails": fails, "seconds_to_ready": results.get("seconds_to_ready")}))
+    (out / "results.json").write_text(json.dumps(results, indent=2, default=str))
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

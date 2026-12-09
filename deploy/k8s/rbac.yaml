@@ -1,0 +1,37 @@
+# The server starts layer builds as Jobs in its own namespace and tails their
+# logs. Nothing cluster-wide: a Role, not a ClusterRole.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: twinscape
+  namespace: twinscape
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: twinscape-builds
+  namespace: twinscape
+rules:
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "watch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: twinscape-builds
+  namespace: twinscape
+subjects:
+  - kind: ServiceAccount
+    name: twinscape
+    namespace: twinscape
+roleRef:
+  kind: Role
+  name: twinscape-builds
+  apiGroup: rbac.authorization.k8s.io

@@ -1,0 +1,455 @@
+import { useEffect, useMemo, useState } from "react";
+import * as THREE from "three";
+import { Bug, Eye, EyeOff, Hammer, Lightbulb, LightbulbOff, Locate, RefreshCw, Save, ScrollText } from "lucide-react";
+import { api } from "../api";
+import { brightness01, isOn, stateColor } from "../engine/layers/haLights";
+import { Badge, Btn, cx, fmtBytes, NumInput, Section } from "../lib/ui";
+import { useStore } from "../store";
+import type { IfcIndex, LayerDef, PipelineRun, Vec3 } from "../types";
+import { engineRef } from "./Viewport";
+
+function useIndex(): IfcIndex | undefined {
+  const scene = useStore((s) => s.scene);
+  const runtime = useStore((s) => s.runtime);
+  return useMemo(() => {
+    const e = engineRef.current;
+    if (!e || !scene) return undefined;
+    for (const l of scene.layers) if (l.index && e.indexes.get(l.index)) return e.indexes.get(l.index);
+    return undefined;
+  }, [scene, runtime]);
+}
+
+// ----------------------------------------------------------------------------- Layers
+
+export function LayersPanel() {
+  const scene = useStore((s) => s.scene)!;
+  const visible = useStore((s) => s.visible);
+  const runtime = useStore((s) => s.runtime);
+  const status = useStore((s) => s.status);
+  const [open, setOpen] = useState<string | null>(null);
+  const groups = useMemo(() => {
+    const g = new Map<string, LayerDef[]>();
+    for (const l of scene.layers) g.set(l.group ?? "Layers", [...(g.get(l.group ?? "Layers") ?? []), l]);
+    return [...g];
+  }, [scene]);
+
+  return (
+    <Section title="Layers" right={<Btn title="Frame visible layers" onClick={() => engineRef.current?.frameAll()}><Locate size={12} /> frame</Btn>}>
+      {groups.map(([group, layers]) => (
+        <div key={group} className="mb-2">
+          <div className="mb-1 text-[10px] uppercase tracking-wider text-slate-500">{group}</div>
+          {layers.map((l) => {
+            const rt = runtime[l.id];
+            const st = status[l.id];
+            const on = !!visible[l.id];
+            return (
+              <div key={l.id} className="mb-1 rounded-md border border-slate-800 bg-slate-900/40" data-testid={`layer-${l.id}`}>
+                <div className="flex items-center gap-2 px-2 py-1.5">
+                  <button
+                    type="button"
+                    data-testid={`toggle-${l.id}`}
+                    onClick={() => useStore.getState().setVisible(l.id, !on)}
+                    className={cx("shrink-0", on ? "text-sky-300" : "text-slate-600")}
+                    title={on ? "hide" : "show"}
+                  >
+                    {on ? <Eye size={15} /> : <EyeOff size={15} />}
+                  </button>
+                  <button type="button" className="min-w-0 flex-1 truncate text-left text-xs text-slate-200" onClick={() => setOpen(open === l.id ? null : l.id)}>
+                    {l.title ?? l.id}
+                  </button>
+                  {rt?.phase === "ready" && on && l.kind !== "ha-lights" && (
+                    <button type="button" title="frame this layer" className="text-slate-500 hover:text-sky-300" onClick={() => engineRef.current?.frameLayer(l.id)}><Locate size={13} /></button>
+                  )}
+                  {rt?.phase === "loading" && <Badge state="loading">{fmtBytes(rt.bytes)}</Badge>}
+                  {rt?.phase === "error" && <Badge state="error">error</Badge>}
+                  {st?.state && st.state !== "ok" && st.state !== "static" && <Badge state={st.state} />}
+                </div>
+                {open === l.id && <LayerDetail layer={l} />}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </Section>
+  );
+}
+
+function LayerDetail({ layer }: { layer: LayerDef }) {
+  const rt = useStore((s) => s.runtime[layer.id]);
+  const st = useStore((s) => s.status[layer.id]);
+  const sceneId = useStore((s) => s.sceneId)!;
+  const t = layer.transform ?? {};
+  const patch = (k: "translation" | "rotation" | "scale", i: number, v: number) =>
+    useStore.getState().patchScene((s) => {
+      const L = s.layers.find((x) => x.id === layer.id)!;
+      L.transform = L.transform ?? {};
+      const cur = [...(L.transform[k] ?? (k === "scale" ? [1, 1, 1] : [0, 0, 0]))] as Vec3;
+      cur[i] = v;
+      L.transform[k] = cur;
+    });
+  const rebuild = async () => {
+    try {
+      const r = await api.triggerBuild(sceneId, st?.buildLayer ?? layer.id);
+      useStore.getState().logError(`started ${r.job}`);
+    } catch (e) {
+      useStore.getState().logError(`rebuild ${layer.id}: ${e}`);
+    }
+  };
+  return (
+    <div className="space-y-2 border-t border-slate-800 px-2 py-2 text-[11px] text-slate-400">
+      <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
+        <span>kind</span><span className="text-slate-200">{layer.kind}</span>
+        {layer.asset && <><span>asset</span><span className="truncate text-slate-200" title={layer.asset}>{layer.asset}</span></>}
+        {rt?.bytes ? <><span>downloaded</span><span className="text-slate-200">{fmtBytes(rt.bytes)}</span></> : null}
+        {rt?.loadMs ? <><span>load</span><span className="text-slate-200">{(rt.loadMs / 1000).toFixed(2)} s</span></> : null}
+        {rt?.meshes ? <><span>meshes / tris</span><span className="text-slate-200">{rt.meshes} / {rt.triangles?.toLocaleString()}</span></> : null}
+        {rt?.nodes ? <><span>identified</span><span className="text-slate-200">{rt.nodes}</span></> : null}
+        {rt?.splats ? <><span>splats</span><span className="text-slate-200">{rt.splats.toLocaleString()}</span></> : null}
+        {st?.state && <><span>build</span><span><Badge state={st.state} /> {st.finished?.slice(0, 16).replace("T", " ")}</span></>}
+        {st?.source && <><span>source</span><span className="truncate text-slate-200" title={st.source}>{st.source}</span></>}
+      </div>
+      {rt?.error && <div className="rounded bg-rose-950/50 p-1.5 text-rose-300">{rt.error}</div>}
+      {layer.kind !== "ha-lights" && (
+        <div className="space-y-1">
+          {(["translation", "rotation", "scale"] as const).map((k) => (
+            <div key={k} className="flex items-center gap-1">
+              <span className="w-16">{k === "rotation" ? "rot °" : k === "translation" ? "move m" : "scale"}</span>
+              {[0, 1, 2].map((i) => (
+                <NumInput key={i} step={k === "rotation" ? 0.5 : 0.01}
+                  value={(t[k] ?? (k === "scale" ? [1, 1, 1] : [0, 0, 0]))[i]} onChange={(v) => patch(k, i, v)} />
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+      {(layer.build || st?.buildLayer !== layer.id) && st?.state !== "static" && (
+        <Btn onClick={rebuild} title="Run this layer's pipeline as a cluster job"><Hammer size={12} /> rebuild {st?.buildLayer !== layer.id ? `(${st?.buildLayer})` : ""}</Btn>
+      )}
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------------------- Storeys
+
+export function StoreysPanel({ compact }: { compact?: boolean }) {
+  const idx = useIndex();
+  const storeys = useStore((s) => s.storeys);
+  const scene = useStore((s) => s.scene);
+  const hidden = new Set(scene?.layers.flatMap((l) => l.hide?.storeys ?? []));
+  const list = (idx?.storeys ?? []).filter((s) => !hidden.has(s.name));
+  if (!list.length) return null;
+  const pick = (name: string | null) => useStore.getState().set({ storeys: name ? [name] : null });
+  const body = (
+    <div className="flex flex-wrap gap-1">
+      <Btn active={!storeys} onClick={() => pick(null)} testid="storey-all">All</Btn>
+      {list.map((s) => (
+        <Btn key={s.guid} active={storeys?.[0] === s.name} onClick={() => pick(s.name)} testid={`storey-${s.name}`}>
+          {s.name.replace(/^[AS]_/, "")}
+        </Btn>
+      ))}
+    </div>
+  );
+  return compact ? body : <Section title="Storeys">{body}<CategoryFilter /></Section>;
+}
+
+/** IFC classes with counts; click to hide/show a whole category (roofs, ducts, ...). */
+function CategoryFilter() {
+  const idx = useIndex();
+  const hidden = useStore((s) => s.hiddenTypes);
+  const [open, setOpen] = useState(false);
+  if (!idx) return null;
+  const types = Object.entries(idx.counts.byType).filter(([t]) => !["IfcDistributionPort", "IfcSpace", "IfcAnnotation"].includes(t));
+  const flip = (t: string) =>
+    useStore.getState().set({ hiddenTypes: hidden.includes(t) ? hidden.filter((x) => x !== t) : [...hidden, t] });
+  return (
+    <div className="mt-2">
+      <button type="button" className="text-[11px] text-slate-400 hover:text-slate-200" onClick={() => setOpen(!open)}>
+        {open ? "▾" : "▸"} categories {hidden.length ? `(${hidden.length} hidden)` : ""}
+      </button>
+      {open && (
+        <div className="mt-1 flex flex-wrap gap-1">
+          {types.map(([t, n]) => (
+            <Btn key={t} active={!hidden.includes(t)} onClick={() => flip(t)} testid={`type-${t}`}>
+              {t.replace(/^Ifc/, "")} <span className="text-slate-500">{n}</span>
+            </Btn>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------------------- Inspector
+
+export function InspectorPanel() {
+  const sel = useStore((s) => s.selection);
+  const idx = useIndex();
+  const scene = useStore((s) => s.scene)!;
+  const haStates = useStore((s) => s.haStates);
+  if (!sel) return <Section title="Inspector"><p className="text-xs text-slate-500">Click something in the model.</p></Section>;
+  const el = sel.kind === "ifc" ? idx?.elements[sel.key] : undefined;
+  const space = sel.kind === "ifc" && !el ? idx?.spaces.find((s) => s.guid === sel.key) : undefined;
+  const binding = scene.bindings?.lights?.find((b) => b.entity === sel.key || b.fixture === sel.key);
+  return (
+    <Section title="Inspector" right={<Btn onClick={() => useStore.getState().set({ selection: null })}>clear</Btn>}>
+      <div className="space-y-1 text-xs" data-testid="inspector">
+        <div className="text-sm font-medium text-slate-100">{sel.label}</div>
+        <Row k="layer" v={sel.layerId} />
+        <Row k={sel.kind === "usd" ? "prim" : sel.kind === "light" ? "entity" : "GlobalId"} v={sel.key} mono />
+        {el && <><Row k="class" v={el.type + (el.predefinedType ? ` · ${el.predefinedType}` : "")} /><Row k="storey" v={el.storey} /><Row k="room" v={el.space} /></>}
+        {space && <><Row k="class" v="IfcSpace" /><Row k="storey" v={space.storey} /><Row k="area" v={space.area ? `${space.area} m²` : null} /></>}
+        {binding && (
+          <div className="mt-2 rounded border border-amber-700/40 bg-amber-950/20 p-1.5">
+            <div className="text-[11px] text-amber-200">bound to {binding.entity} {binding.confidence === "suggested" && "(suggested)"}</div>
+            <LightRow entity={binding.entity} state={haStates[binding.entity]} />
+          </div>
+        )}
+        {sel.point && (
+          <Btn className="mt-1" onClick={() => engineRef.current?.focusPoint(new THREE.Vector3(...sel.point!), 2.5)}><Locate size={12} /> focus</Btn>
+        )}
+        {el?.psets && <Psets psets={el.psets} />}
+      </div>
+    </Section>
+  );
+}
+
+function Row({ k, v, mono }: { k: string; v: string | null | undefined; mono?: boolean }) {
+  if (v == null || v === "") return null;
+  return (
+    <div className="flex gap-2">
+      <span className="w-16 shrink-0 text-slate-500">{k}</span>
+      <span className={cx("min-w-0 break-all text-slate-200", mono && "font-mono text-[11px]")}>{v}</span>
+    </div>
+  );
+}
+
+function Psets({ psets }: { psets: Record<string, Record<string, unknown>> }) {
+  const [open, setOpen] = useState<string | null>(Object.keys(psets).find((k) => k.includes("Electrical")) ?? null);
+  return (
+    <div className="mt-2 space-y-1">
+      {Object.entries(psets).map(([name, props]) => (
+        <div key={name} className="rounded border border-slate-800">
+          <button type="button" className="w-full px-1.5 py-1 text-left text-[11px] text-slate-300" onClick={() => setOpen(open === name ? null : name)}>
+            {name} <span className="text-slate-600">({Object.keys(props).length})</span>
+          </button>
+          {open === name && (
+            <div className="border-t border-slate-800 px-1.5 py-1">
+              {Object.entries(props).map(([k, v]) => <Row key={k} k={k} v={typeof v === "object" ? JSON.stringify(v) : String(v)} />)}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------------------- Lights (Home Assistant)
+
+export function LightRow({ entity, state, room }: { entity: string; state?: { state: string; attributes: any } ; room?: string }) {
+  const sceneId = useStore((s) => s.sceneId)!;
+  const on = isOn(state as any);
+  const col = stateColor(state as any);
+  const call = (service: "toggle") => api.haCall(sceneId, entity, service).catch((e) => useStore.getState().logError(String(e)));
+  return (
+    <button
+      type="button"
+      data-testid={`light-${entity}`}
+      onClick={() => call("toggle")}
+      className={cx("flex w-full items-center gap-2 rounded-md border px-2 py-1.5 text-left text-xs transition-colors",
+        on ? "border-amber-500/50 bg-amber-500/10 text-amber-100" : "border-slate-800 bg-slate-900/50 text-slate-300 hover:bg-slate-800")}
+    >
+      {on ? <Lightbulb size={14} style={{ color: `#${col.getHexString()}` }} /> : <LightbulbOff size={14} className="text-slate-600" />}
+      <span className="min-w-0 flex-1 truncate">{state?.attributes?.friendly_name ?? entity}</span>
+      {room && <span className="truncate text-[10px] text-slate-500">{room}</span>}
+      {on && state?.attributes?.brightness != null && <span className="text-[10px] tabular-nums text-amber-300/80">{Math.round(brightness01(state as any) * 100)}%</span>}
+      {!state && <span className="text-[10px] text-rose-400">?</span>}
+    </button>
+  );
+}
+
+export function LightsPanel({ compact }: { compact?: boolean }) {
+  const scene = useStore((s) => s.scene)!;
+  const haStates = useStore((s) => s.haStates);
+  const haLink = useStore((s) => s.haLink);
+  const night = useStore((s) => s.night);
+  const idx = useIndex();
+  const rows = (scene.bindings?.lights ?? []).map((b) => {
+    const room = b.space ?? idx?.lightFixtures.find((f) => f.guid === b.fixture)?.space ?? undefined;
+    return { b, room: room ?? "" };
+  }).sort((a, z) => a.room.localeCompare(z.room));
+  const onCount = rows.filter((r) => isOn(haStates[r.b.entity])).length;
+  const body = (
+    <div className="space-y-1" data-testid="lights-panel">
+      {rows.map(({ b, room }) => <LightRow key={b.entity} entity={b.entity} state={haStates[b.entity]} room={room} />)}
+      {!rows.length && <p className="text-xs text-slate-500">No lights bound in this scene.</p>}
+    </div>
+  );
+  if (compact) return body;
+  return (
+    <Section
+      title={<span className="flex items-center gap-2">Lights <Badge state={haLink ? "ok" : "error"}>{haLink ? `${onCount} on` : "offline"}</Badge></span>}
+      right={<Btn active={night} onClick={() => useStore.getState().set({ night: !night })} testid="night">{night ? "night" : "day"}</Btn>}
+    >
+      {body}
+    </Section>
+  );
+}
+
+// ----------------------------------------------------------------------------- Pipelines
+
+export function PipelinesPanel() {
+  const sceneId = useStore((s) => s.sceneId)!;
+  const status = useStore((s) => s.status);
+  const scene = useStore((s) => s.scene)!;
+  const [runs, setRuns] = useState<{ enabled: boolean; error?: string; runs: PipelineRun[] } | null>(null);
+  const [logs, setLogs] = useState<{ name: string; text: string } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const tick = () => api.runs(sceneId).then((r) => alive && setRuns(r)).catch(() => undefined);
+    tick();
+    const t = setInterval(tick, 4000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [sceneId]);
+  useEffect(() => {
+    if (!logs) return;
+    const t = setInterval(() => api.runLogs(logs.name).then((text) => setLogs((l) => (l && l.name === logs.name ? { ...l, text } : l))), 3000);
+    return () => clearInterval(t);
+  }, [logs?.name]);
+  const buildable = scene.layers.filter((l) => l.build);
+  return (
+    <Section title="Pipelines" right={runs && !runs.enabled ? <Badge state="idle">jobs off</Badge> : undefined}>
+      <div className="space-y-1">
+        {buildable.map((l) => {
+          const st = status[l.id];
+          return (
+            <div key={l.id} className="flex items-center gap-2 text-xs">
+              <span className="min-w-0 flex-1 truncate text-slate-300" title={l.build!.source}>{l.title ?? l.id}</span>
+              <span className="text-[10px] text-slate-500">{l.build!.recipe}</span>
+              {st?.state && <Badge state={st.state} />}
+              <Btn disabled={!runs?.enabled} title={runs?.enabled ? "rebuild" : runs?.error ?? "pipelines disabled"}
+                onClick={() => api.triggerBuild(sceneId, l.id).then(() => api.runs(sceneId).then(setRuns)).catch((e) => useStore.getState().logError(String(e)))}>
+                <Hammer size={12} />
+              </Btn>
+            </div>
+          );
+        })}
+      </div>
+      {runs?.error && <p className="mt-2 text-[11px] text-slate-500">{runs.error}</p>}
+      {!!runs?.runs.length && (
+        <div className="mt-3 space-y-1">
+          <div className="text-[10px] uppercase tracking-wider text-slate-500">recent runs</div>
+          {runs.runs.slice(0, 8).map((r) => (
+            <div key={r.name} className="flex items-center gap-2 text-[11px]">
+              <Badge state={r.state} />
+              <span className="min-w-0 flex-1 truncate text-slate-300">{r.layer}</span>
+              <span className="text-slate-500">{r.started?.slice(11, 16)}</span>
+              <Btn onClick={() => api.runLogs(r.name).then((text) => setLogs({ name: r.name, text }))}><ScrollText size={12} /></Btn>
+            </div>
+          ))}
+        </div>
+      )}
+      {logs && (
+        <pre className="mt-2 max-h-64 overflow-auto rounded bg-black/60 p-2 text-[10px] leading-snug text-slate-300" data-testid="job-logs">
+          {logs.text || "(empty)"}
+        </pre>
+      )}
+    </Section>
+  );
+}
+
+// ----------------------------------------------------------------------------- Debug
+
+export function DebugPanel() {
+  const frame = useStore((s) => s.frame);
+  const runtime = useStore((s) => s.runtime);
+  const errors = useStore((s) => s.errors);
+  const [opts, setOpts] = useState({ boxes: false, axes: false, wireframe: false });
+  const [srv, setSrv] = useState<Record<string, any> | null>(null);
+  useEffect(() => {
+    api.status().then(setSrv).catch(() => undefined);
+  }, []);
+  const toggle = (k: keyof typeof opts) => {
+    const n = { ...opts, [k]: !opts[k] };
+    setOpts(n);
+    engineRef.current?.setDebug(n);
+  };
+  return (
+    <Section title={<span className="flex items-center gap-1"><Bug size={12} /> Debug</span>}>
+      <div className="grid grid-cols-3 gap-1 text-[11px] tabular-nums" data-testid="debug-stats">
+        <Stat k="fps" v={frame?.fps} /><Stat k="draws" v={frame?.calls} /><Stat k="tris" v={frame?.triangles?.toLocaleString()} />
+        <Stat k="geoms" v={frame?.geometries} /><Stat k="textures" v={frame?.textures} /><Stat k="frame ms" v={frame?.frameMs?.toFixed(1)} />
+      </div>
+      <div className="mt-2 flex flex-wrap gap-1">
+        <Btn active={opts.boxes} onClick={() => toggle("boxes")}>bounds</Btn>
+        <Btn active={opts.axes} onClick={() => toggle("axes")}>axes + grid</Btn>
+        <Btn active={opts.wireframe} onClick={() => toggle("wireframe")}>wireframe</Btn>
+        <Btn onClick={() => console.log(engineRef.current?.inspect())} title="dump engine state to the console">dump</Btn>
+      </div>
+      <table className="mt-2 w-full text-[11px]">
+        <thead><tr className="text-left text-slate-500"><th>layer</th><th>state</th><th className="text-right">size</th><th className="text-right">load</th></tr></thead>
+        <tbody>
+          {Object.entries(runtime).map(([id, r]) => (
+            <tr key={id} className="text-slate-300">
+              <td className="truncate pr-1">{id}</td><td><Badge state={r.phase} /></td>
+              <td className="text-right">{fmtBytes(r.bytes)}</td><td className="text-right">{r.loadMs ? `${(r.loadMs / 1000).toFixed(1)}s` : "–"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {srv && (
+        <div className="mt-2 space-y-0.5 text-[11px] text-slate-400">
+          <div>server v{srv.version} · HA {srv.homeAssistant?.connected ? "connected" : `down ${srv.homeAssistant?.error ?? ""}`} ({srv.homeAssistant?.entities} entities)</div>
+          <div>pipelines {srv.pipelines?.enabled ? `on (${srv.pipelines.namespace})` : `off — ${srv.pipelines?.error ?? "no image"}`}</div>
+        </div>
+      )}
+      {!!errors.length && (
+        <pre className="mt-2 max-h-40 overflow-auto rounded bg-black/50 p-1.5 text-[10px] text-rose-300" data-testid="error-log">{errors.join("\n")}</pre>
+      )}
+    </Section>
+  );
+}
+
+function Stat({ k, v }: { k: string; v: unknown }) {
+  return (
+    <div className="rounded border border-slate-800 px-1.5 py-1">
+      <div className="text-[9px] uppercase text-slate-500">{k}</div>
+      <div className="text-slate-200">{v == null ? "–" : String(v)}</div>
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------------------- Scene (manifest)
+
+export function ScenePanel() {
+  const scene = useStore((s) => s.scene)!;
+  const dirty = useStore((s) => s.sceneDirty);
+  const [msg, setMsg] = useState<string | null>(null);
+  const save = async () => {
+    try {
+      const s = await api.saveScene(scene);
+      useStore.getState().markSaved(s);
+      setMsg("saved ✓ (previous version kept in history/)");
+    } catch (e) {
+      setMsg(String(e));
+    }
+  };
+  const reload = async () => {
+    const s = await api.scene(scene.id);
+    useStore.getState().markSaved(s);
+    location.reload();
+  };
+  return (
+    <Section title="Scene manifest" right={
+      <span className="flex gap-1">
+        <Btn onClick={reload} title="discard local edits"><RefreshCw size={12} /></Btn>
+        <Btn active={dirty} disabled={!dirty} onClick={save} testid="save-scene"><Save size={12} /> save</Btn>
+      </span>}>
+      {msg && <p className="mb-1 text-[11px] text-slate-400">{msg}</p>}
+      <p className="mb-1 text-[11px] text-slate-500">The scene is one YAML file in object storage. Layer transforms edited above land here; save writes it back.</p>
+      <pre className="max-h-72 overflow-auto rounded bg-black/50 p-2 text-[10px] leading-snug text-slate-300">{JSON.stringify(scene, null, 1)}</pre>
+    </Section>
+  );
+}

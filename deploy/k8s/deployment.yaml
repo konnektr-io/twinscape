@@ -1,0 +1,62 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: twinscape
+  namespace: twinscape
+  labels:
+    app.kubernetes.io/name: twinscape
+    app.kubernetes.io/part-of: home-k8s
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: twinscape
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: twinscape
+    spec:
+      serviceAccountName: twinscape
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: twinscape
+          # Release tag == version; CI builds images only for v* tags.
+          image: ghcr.io/konnektr-io/twinscape:v0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+              name: http
+          env:
+            - name: TWINSCAPE_SCENES
+              value: s3://bim/twinscape/achterhekers57/scene.yaml
+            # Build Jobs run this same image with these secrets.
+            - name: TWINSCAPE_IMAGE
+              value: ghcr.io/konnektr-io/twinscape:v0.1.0
+            - name: TWINSCAPE_JOB_SECRETS
+              value: twinscape-s3
+          # twinscape-s3: S3_ENDPOINT, S3_REGION, S3_BIM_*, S3_SPLAT_* (Garage keys are bucket-scoped)
+          # twinscape-ha: HA_URL, HA_TOKEN (a dedicated long-lived token named "twinscape")
+          # Both are created out of band (see README), never committed.
+          envFrom:
+            - secretRef:
+                name: twinscape-s3
+            - secretRef:
+                name: twinscape-ha
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /api/health, port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 30
+          resources:
+            requests: { cpu: 50m, memory: 160Mi }
+            limits: { memory: 512Mi }

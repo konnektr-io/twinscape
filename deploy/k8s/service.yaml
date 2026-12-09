@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: twinscape
+  namespace: twinscape
+  labels:
+    app.kubernetes.io/name: twinscape
+spec:
+  selector:
+    app.kubernetes.io/name: twinscape
+  ports:
+    - port: 80
+      targetPort: http
