@@ -101,10 +101,16 @@ layers:
     # uniform fit (0.89/-8.5deg) fixed the column but the user still saw
     # rotation/scale error on furniture (sofa/table/island). The capture is
     # anisotropic (the old bim-viewer needed scaleY 0.685 on the raw cloud),
-    # so the final fit is affine: A = R(-7deg)*diag(0.84, 0.94) about the
-    # HE200B column at (-1.02, 0.34), peak pinned exactly, d (-0.957,-1.455).
-    # Built-cloud verification: 12,616 pts within 0.35 m of the column;
-    # wall 0.399 -> 0.293 m, far subset 0.504 -> 0.351 m. splat-transform's
+    # so the final fit is affine: A = R(-7deg)*diag(0.945, 0.915) about the
+    # HE200B column at (-1.02, 0.34), peak 0.25 m off the column (soft-pinned), d (-0.818,-1.498).
+    # Built-cloud verification (footprint-restricted structural fit, mean NN
+    # to CAD walls in the capture footprint): fwd 0.319 m, reverse 0.631 m,
+    # far subset 0.318 m; 10,428 pts within 0.35 m of the column (15,044
+    # within 0.6 m). The v0.1.8 affine scored better forward-only (0.297) by
+    # shrinking the cloud so splat points cluster near walls while leaving
+    # CAD wall stretches uncovered (reverse 0.75) -- the NE window still read
+    # 1-2 m off to the user. This candidate trades a little forward distance
+    # for symmetric coverage. splat-transform's
     # -s is uniform-only, so the recipe bakes centres via _apply_affine_ply.
     # Only the vertical lift remains a runtime transform.
     transform: { translation: [0, 1.15, 0] }
@@ -114,7 +120,7 @@ layers:
       options:
         actions: ["-r", "90,0,0", "-B", "-21,-6,-12,12,6,23"]
         # horizontal registration, relative to the column anchor (see above)
-        register: { anchor: [-1.02, 0.34], scaleX: 0.84, scaleZ: 0.94, yawDeg: -7.0, translation: [-0.957, -1.455] }
+        register: { anchor: [-1.02, 0.34], scaleX: 0.945, scaleZ: 0.915, yawDeg: -7.0, translation: [-0.8182, -1.4976] }
 
   - id: lights
     title: Home Assistant lights
@@ -135,9 +141,10 @@ bindings:
     # 2026-12-11). No IFC fixture (plug-in); position is layer-local = IFC
     # world coords (viewer applies the house transform). Head located from
     # the splat's desk cluster (warm lamp-head centroid, affine-registered):
-    # house/site [1.12,-1.17,2.50]. NOTE: the earlier box-corner guess landed
-    # in the Spender (the Woonkamer box overlaps it) -- do not revert to it.
-    - { entity: light.woonkamer_vloerlamp, position: [-106.155, 1.63, 46.76], confidence: suggested }
+    # house/site [1.51,-1.17,2.31] (structural fit14; the desk cluster
+    # sits in the open-plan NE by the Woonkamer/Spender boundary, outside
+    # both closed polygons -- its exact corner is for Niko to confirm).
+    - { entity: light.woonkamer_vloerlamp, position: [-105.765, 1.63, 46.57], confidence: suggested }
     - { entity: light.eetkamer_plafond, fixture: "3zADCEUBn4Zgj8zRYLr$X1", confidence: suggested }
     # Keuken Wand = 4 wall sconces on one relay (photo-confirmed 2026-12-11;
     # not dimmable). No IFC fixture: the old E5 ceiling point was wrong.
