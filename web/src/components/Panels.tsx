@@ -246,6 +246,13 @@ export function InspectorPanel() {
   const el = sel.kind === "ifc" ? idx?.elements[sel.key] : undefined;
   const space = sel.kind === "ifc" && !el ? idx?.spaces.find((s) => s.guid === sel.key) : undefined;
   const binding = scene.bindings?.lights?.find((b) => b.entity === sel.key || b.fixture === sel.key);
+  const hiddenKeys = useStore((s) => s.hiddenKeys);
+  const hideId = `${sel.layerId}:${sel.key}`;
+  const isHidden = hiddenKeys.includes(hideId);
+  const toggleHide = () => {
+    const st = useStore.getState();
+    st.set({ hiddenKeys: isHidden ? hiddenKeys.filter((k) => k !== hideId) : [...hiddenKeys, hideId] });
+  };
   return (
     <Section title="Inspector" right={<Btn onClick={() => useStore.getState().set({ selection: null })}>clear</Btn>}>
       <div className="space-y-1 text-xs" data-testid="inspector">
@@ -260,8 +267,16 @@ export function InspectorPanel() {
             <LightRow entity={binding.entity} state={haStates[binding.entity]} />
           </div>
         )}
-        {sel.point && (
-          <Btn className="mt-1" onClick={() => engineRef.current?.focusPoint(new THREE.Vector3(...sel.point!), 2.5)}><Locate size={12} /> focus</Btn>
+        <div className="mt-1 flex gap-1">
+          {sel.point && (
+            <Btn onClick={() => engineRef.current?.focusPoint(new THREE.Vector3(...sel.point!), 2.5)}><Locate size={12} /> focus</Btn>
+          )}
+          <Btn active={isHidden} onClick={toggleHide} testid="inspector-hide">{isHidden ? "show object" : "hide object"}</Btn>
+        </div>
+        {!!hiddenKeys.length && (
+          <div className="mt-1 text-[11px] text-slate-500">{hiddenKeys.length} object(s) hidden
+            <Btn className="ml-1" onClick={() => useStore.getState().set({ hiddenKeys: [] })} testid="inspector-unhide-all">show all</Btn>
+          </div>
         )}
         {el?.psets && <Psets psets={el.psets} />}
       </div>

@@ -22,6 +22,8 @@ export interface Filter {
   storeys: Set<string> | null;
   /** hidden IFC classes */
   hiddenTypes: Set<string>;
+  /** individually hidden element keys (IFC GlobalId / USD prim path / light entity) */
+  hiddenKeys?: Set<string>;
   /** if set, only these keys stay visible (isolation) */
   isolate: Set<string> | null;
   /** world-space clip box (site frame); null/missing side = unbounded */
