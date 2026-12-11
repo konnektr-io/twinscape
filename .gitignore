@@ -8,3 +8,4 @@ build/
 *secret*
 !**/*secret*.example.yaml
 .env
+web/tsconfig.tsbuildinfo
