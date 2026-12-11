@@ -28,6 +28,46 @@ export async function loadSplatLayer(ctx: LayerContext, def: LayerDef): Promise<
   root.userData.layerId = def.id;
   root.add(mesh);
   applyTransform(root, def);
+  // Runtime registration: when the manifest carries a register block, apply
+  // it on the NODE (exact matrix, covariances transform with the node) and
+  // serve the *unregistered* asset. Baking the register into centres only
+  // leaves rotated gaussians unrotated -- at a -14deg bake yaw that smears
+  // every elongated splat sideways (the "super blurry" report). Set
+  // build.options.registerBaked: true to bake instead (legacy path).
+  const reg: any = def.build?.options?.register;
+  const bakeReg = (def.build?.options as any)?.registerBaked === true;
+  const applyRuntimeRegister = () => {
+    if (!reg || bakeReg) return;
+    const sxb = Number(reg.scaleX ?? reg.scale ?? 1), szb = Number(reg.scaleZ ?? reg.scale ?? 1);
+    let Ab: number[][];
+    if (Array.isArray(reg.matrix)) {
+      Ab = reg.matrix.map((r: number[]) => [Number(r[0]), Number(r[1])]);
+    } else {
+      const r0 = (Number(reg.yawDeg ?? 0) * Math.PI) / 180, c0 = Math.cos(r0), s0 = Math.sin(r0);
+      Ab = [[c0 * sxb, -s0 * szb], [s0 * sxb, c0 * szb]];
+    }
+    const [dx, dz] = (reg.translation ?? [0, 0]) as [number, number];
+    const [ax, az] = (reg.anchor ?? [-1.02, 0.34]) as [number, number];
+    const syb = Number(reg.scaleY ?? 1);
+    // XZ basis (x,z): linear part L = A; as a three.js Matrix4 (x,y,z):
+    //   [ [m00, 0, m01], [0, sy, 0], [m10, 0, m11] ], offset d, about anchor.
+    const m = new THREE.Matrix4().set(
+      Ab[0][0], 0, Ab[0][1], ax + dx - (Ab[0][0] * ax + Ab[0][1] * az),
+      0, syb, 0, Number(reg.translationY ?? 0),
+      Ab[1][0], 0, Ab[1][1], az + dz - (Ab[1][0] * ax + Ab[1][1] * az),
+      0, 0, 0, 1,
+    );
+    const base = new THREE.Matrix4().compose(root.position, root.quaternion, root.scale);
+    root.matrixAutoUpdate = false;
+    root.matrix.multiplyMatrices(base, m);
+    // remember the runtime-registered base so applyAlign composes on top of
+    // it (applyAlign recomputes from position/quaternion/scale, so instead
+    // it must preserve this matrix -- see applyAlign's base source).
+    (root as any)._regBase = root.matrix.clone();
+    root.matrixWorldNeedsUpdate = true;
+    ctx.requestRender();
+  };
+  applyRuntimeRegister();
 
   // ---- section clipping -------------------------------------------------
   // Spark compiles its own gsplat shader, so material.clippingPlanes does
@@ -114,6 +154,7 @@ export async function loadSplatLayer(ctx: LayerContext, def: LayerDef): Promise<
     },
     setTransform(d) {
       applyTransform(root, d);
+      applyRuntimeRegister();
       ctx.requestRender();
     },
     applyFilter(f) {
@@ -131,7 +172,11 @@ export async function loadSplatLayer(ctx: LayerContext, def: LayerDef): Promise<
         .multiply(new THREE.Matrix4().makeRotationY(th))
         .multiply(new THREE.Matrix4().makeScale(a.scaleX, a.scaleY ?? 1, a.scaleZ))
         .multiply(new THREE.Matrix4().makeTranslation(-anchor.x, -anchor.y, -anchor.z));
-      const base = new THREE.Matrix4().compose(root.position, root.quaternion, root.scale);
+      // compose on top of the runtime-registered base (or the manifest
+      // transform when no runtime register is active)
+      const base = (root as any)._regBase
+        ? (root as any)._regBase.clone()
+        : new THREE.Matrix4().compose(root.position, root.quaternion, root.scale);
       root.matrixAutoUpdate = false;
       root.matrix.multiplyMatrices(base, m);
       root.matrixWorldNeedsUpdate = true;

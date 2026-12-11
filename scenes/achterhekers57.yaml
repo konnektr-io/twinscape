@@ -119,7 +119,10 @@ layers:
       source: s3://splat/captures/2026-11-11_living-kitchen/usd/splat_house_space.ply
       options:
         actions: ["-r", "90,0,0", "-B", "-21,-6,-12,12,6,23"]
-        # horizontal registration, relative to the column anchor (see above)
+        # Horizontal registration relative to the column anchor (see above).
+        # Applied at RUNTIME by the web layer (exact node matrix -- sharp);
+        # the asset itself is unregistered (a centre-only bake smears
+        # gaussians). registerBaked: true would opt back into baking.
         register: { anchor: [-1.02, 0.34], scaleX: 1.1151, scaleZ: 1.0797, yawDeg: -14.25, translation: [-1.6308, -1.4812] }
 
   - id: lights
