@@ -256,6 +256,12 @@ def _apply_affine_ply(src: Path, dst: Path, reg: dict) -> None:
 def recipe_splat(steps: Steps, src: Path, work: Path, opts: dict) -> dict[str, Path]:
     out = {"splat.spz": work / "splat.spz"}
     reg = opts.get("register") or {}
+    # Runtime registration (default since v0.1.14): the web layer applies
+    # the register on the node, so the asset must be UNregistered --
+    # baking it into centres only (covariances untreated) smears elongated
+    # gaussians at any non-trivial yaw. registerBaked: true opts back in.
+    if reg and not opts.get("registerBaked"):
+        reg = {}
     _sx = float(reg.get("scaleX", reg.get("scale", 1.0)))
     _sz = float(reg.get("scaleZ", reg.get("scale", 1.0)))
     _sy = float(reg.get("scaleY", 1.0))
