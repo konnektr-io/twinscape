@@ -23,6 +23,8 @@ interface State {
   /** active section/clip box (world/site frame); null = no clipping */
   section: SectionBox | null;
   hiddenTypes: string[];
+  /** individually hidden elements: "layerId:key" (store-owned; survives reloads via the engine filter) */
+  hiddenKeys: string[];
   frame: FrameStats | null;
   errors: string[];
   setScene(scene: SceneDef, viewId: string): void;
@@ -51,6 +53,7 @@ export const useStore = create<State>((set, get) => ({
   storeys: null,
   section: null,
   hiddenTypes: [],
+  hiddenKeys: [],
   frame: null,
   errors: [],
   setScene(scene, viewId) {
@@ -60,7 +63,7 @@ export const useStore = create<State>((set, get) => ({
     for (const l of scene.layers) visible[l.id] = only ? only.has(l.id) : l.visible !== false;
     set({ scene, sceneId: scene.id, viewId, view, visible, sceneDirty: false,
       night: view.lighting === "night" || (view.lighting === "auto" && isDark()),
-      section: initialSection(scene, view) });
+      section: initialSection(scene, view), hiddenKeys: [] });
   },
   patchScene(fn) {
     const s = structuredClone(get().scene);

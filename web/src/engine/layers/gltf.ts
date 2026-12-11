@@ -125,6 +125,7 @@ export async function loadGltfLayer(ctx: LayerContext, def: LayerDef): Promise<L
         if (type && (hideTypes.has(type) || f.hiddenTypes.has(type))) vis = false;
         if (f.storeys && storey && !f.storeys.has(storey)) vis = false;
         if (f.isolate && !f.isolate.has(k)) vis = false;
+        if (f.hiddenKeys && f.hiddenKeys.has(k)) vis = false;
         for (const o of objs) o.visible = vis;
       }
       ctx.requestRender();

@@ -21,9 +21,12 @@ storage:
 # Predefined height bands (site frame Y, metres) for the section tool (#14).
 # The storey filter hides whole elements by anchor storey; a level CLIPS
 # everything outside the band, columns and beams included.
+# Level tops sit just BELOW the ceiling structure (measured: GF ceiling slab
+# underside at site y=-0.60, IFC 2.20; +1 floor slab underside ~site -0.05..0.0)
+# so the cut removes the slab and the room below can be seen from above.
 levels:
-  - { storey: A_Gelijkvloers Vloer, title: Ground floor, y: [-2.8, -0.3] }
-  - { storey: A_Verdieping +1, title: Floor +1, y: [0.0, 2.5] }
+  - { storey: A_Gelijkvloers Vloer, title: Ground floor, y: [-2.8, -0.65] }
+  - { storey: A_Verdieping +1, title: Floor +1, y: [0.0, 2.35] }
   - { storey: A_Verdieping +2, title: Attic, y: [2.7, 4.8] }
 
 camera:
@@ -93,15 +96,20 @@ layers:
     # The counter was measured to corroborate it (worktop 0.886-0.913 m above
     # the slab in the IFC; 0.80-0.90 m above the capture's own floor), so the
     # +1.15 m lift is consistent within the capture's ~10 cm noise.
-    # REGISTERED (2026-12-10): a similarity fit of the capture's tall points
-    # to the CAD walls (mean nearest-point distance 0.395 -> 0.282 m) about
-    # the IFC column HE200B (22sLyiBRfB5w06DE38pbH_) at (-1.02, 0.34):
-    # scale 0.96, yaw +5 deg, translation (+0.35, -2.70) in (x, z) --
-    # asset-refined to scale 0.97 / dz -2.75 against the built cloud. The
-    # splat recipe bakes the horizontal fit into the asset (see
-    # `register` under build:); only the vertical lift remains a runtime
-    # transform. Near/far split stays balanced (0.27 / 0.30), so this is a
-    # genuine registration, not a shrink onto the column.
+    # REGISTERED (2026-12-11, correction of the 2026-12-10 fit): the earlier
+    # wall-distance similarity (0.97/+5deg) scored well on walls but moved the
+    # capture's column density peak ~1.5 m AWAY from the IFC column HE200B
+    # (22sLyiBRfB5w06DE38pbH_) at (-1.02, 0.34) -- the user saw the column
+    # regress from ~15 cm off to >1 m off. Re-fit with the peak pinned to the
+    # column (peakdist=0) and scale/yaw chosen to minimise far/back-wall
+    # distance: scale 0.89, yaw -8.5 deg, translation (-1.028, -1.340).
+    # Built-cloud verification (single recipe invocation, SPZ round-trip):
+    # points within 0.35 m of the column 430 -> 12,624; mean wall distance
+    # 0.399 -> 0.311 m (far subset 0.504 -> 0.373). The unconstrained optimum
+    # (scale 0.78-0.85, yaw -8..-13deg) scores marginally better on walls but
+    # leaves the column peak 0.8 m off, so it was rejected: the column is the
+    # one landmark that must not move. Only the vertical lift remains a
+    # runtime transform.
     transform: { translation: [0, 1.15, 0] }
     build:
       recipe: splat
@@ -109,7 +117,7 @@ layers:
       options:
         actions: ["-r", "90,0,0", "-B", "-21,-6,-12,12,6,23"]
         # horizontal registration, relative to the column anchor (see above)
-        register: { anchor: [-1.02, 0.34], scale: 0.97, yawDeg: 5.0, translation: [0.35, -2.75] }
+        register: { anchor: [-1.02, 0.34], scale: 0.89, yawDeg: -8.5, translation: [-1.028, -1.34] }
 
   - id: lights
     title: Home Assistant lights
@@ -126,12 +134,20 @@ bindings:
     - { entity: light.wc, fixture: "3zADCEUBn4Zgj8zRYLr$c5", confidence: suggested }
     - { entity: light.nodered_ac7f9c245192bd25, fixture: "3zADCEUBn4Zgj8zRYLr$fl", confidence: suggested }   # Inkom
     - { entity: light.woonkamer_plafond, fixture: "3zADCEUBn4Zgj8zRYLr$Wr", confidence: suggested }
-    - { entity: light.woonkamer_vloerlamp, space: Woonkamer, confidence: suggested }
+    # Arc floor lamp by the desk (NE corner of Woonkamer, confirmed by Niko
+    # 2026-12-11). No IFC fixture (plug-in); position is layer-local = IFC
+    # world coords (viewer applies the house transform). House/site head
+    # [1.98,-1.10,0.86] (1.7 m above floor); base house approx [2.88,-2.80,1.31].
+    - { entity: light.woonkamer_vloerlamp, position: [-105.295, 1.70, 45.12], confidence: suggested }
     - { entity: light.eetkamer_plafond, fixture: "3zADCEUBn4Zgj8zRYLr$X1", confidence: suggested }
-    - { entity: light.nodered_34af65eafef6a14b, fixture: "3zADCEUBn4Zgj8zRYLr$YU", confidence: suggested }  # Keuken wand
-    - { entity: light.keuken_eiland1, fixture: "3J$MTd15LD38GCHB467DpP", confidence: suggested }
-    - { entity: light.keuken_eiland2, fixture: "12eDf_tpj7pACc9iDrWfie", confidence: suggested }
-    - { entity: light.keuken_eiland3, fixture: "12eDf_tpj7pACc9iDrWflp", confidence: suggested }
+    # Keuken Wand = 4 wall sconces on one relay (photo-confirmed 2026-12-11;
+    # not dimmable). No IFC fixture: the old E5 ceiling point was wrong.
+    # Single control point at sconce height over the kitchen run (E5 plan
+    # position, y dropped to ~1.45 m above the GF floor). IFC coords below.
+    - { entity: light.nodered_34af65eafef6a14b, position: [-108.396, 1.45, 47.064], confidence: suggested }
+    - { entity: light.keuken_eiland1, position: [-106.47, 1.73, 47.60], confidence: suggested }  # pendant head below ceiling point 3J$MTd15LD38GCHB467DpP
+    - { entity: light.keuken_eiland2, position: [-106.87, 1.73, 48.05], confidence: suggested }  # pendant head below ceiling point 12eDf_tpj7pACc9iDrWfie
+    - { entity: light.keuken_eiland3, position: [-107.26, 1.73, 48.50], confidence: suggested }  # pendant head below ceiling point 12eDf_tpj7pACc9iDrWflp
     - { entity: light.garage, fixture: "3P7Aa8l3z7NBaWQc2_trRG", confidence: suggested }
     - { entity: light.slaapkamer, fixture: "0GD3OIwsT0H90nCLpLsdRJ", confidence: suggested }       # Slaapkamer 1?
     - { entity: light.0x0017880102ac9da8, fixture: "3cePWbiR1ArvhFZYsmXy$3", confidence: suggested } # zolder ledstrip
@@ -139,7 +155,7 @@ bindings:
 views:
   studio:
     title: Studio
-    panels: [layers, inspector, lights, pipelines, debug]
+    panels: [layers, inspector, lights, pipelines, debug, storeys, section]
   home:
     title: Home
     panels: [lights, storeys, section]

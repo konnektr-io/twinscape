@@ -109,6 +109,9 @@ function SceneView({ sceneId, viewId }: { sceneId: string; viewId: string }) {
           </div>
         )}
         <div className="pointer-events-auto flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-950/80 p-1 backdrop-blur">
+          {minimal && scene.views?.studio && (
+            <a href={`/s/${sceneId}/studio`} title="Open Studio"><Btn><LayoutDashboard size={12} /> Studio</Btn></a>
+          )}
           {!minimal && Object.keys(scene.views ?? {}).map((v) => (
             <a key={v} href={`/s/${sceneId}/${v}`}>
               <Btn active={v === viewId}>{v === "home" ? <Home size={12} /> : <LayoutDashboard size={12} />} {scene.views![v].title ?? v}</Btn>

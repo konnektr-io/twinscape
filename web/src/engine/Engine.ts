@@ -47,7 +47,7 @@ export class Engine {
   private frames: number[] = [];
   private night = false;
   private haStates: Record<string, HaState> = {};
-  private hemi = new THREE.HemisphereLight(0xdfe8ff, 0x3a3227, 1.2);
+  private hemi = new THREE.HemisphereLight(0xdfe8ff, 0x3a3227, 0.3);
   private sun = new THREE.DirectionalLight(0xffffff, 1.6);
   private envTex: THREE.Texture;
   private helpers = new THREE.Group();
@@ -212,11 +212,15 @@ export class Engine {
   setNight(night: boolean): void {
     this.night = night;
     // a dim moonlit fill so night reads as evening, not as a cut-out
-    this.hemi.intensity = night ? 0.16 : 1.2;
+    this.hemi.intensity = night ? 0.16 : 0.3;
     this.hemi.color.setHex(night ? 0x1b2740 : 0xffffff);
     this.hemi.groundColor.setHex(night ? 0x070a10 : 0x3a2f2a);
     this.sun.intensity = night ? 0 : 1.6;
-    this.scene.environmentIntensity = night ? 0.06 : 1;
+    // Day: the RoomEnvironment IBL at intensity 1 floods interiors (measured
+    // interior mean luminance 233, washed out); 0.25 keeps the exterior
+    // pleasant while interiors keep contrast. Sun/hemi alone were not the
+    // culprit (probe: env0 interior mean 180 vs default 233).
+    this.scene.environmentIntensity = night ? 0.06 : 0.25;
     this.scene.background = new THREE.Color(night ? 0x03050a : 0x0b111d);
     for (const l of this.layers.values()) l.onHaStates?.(this.haStates, night);
     this.requestRender();
