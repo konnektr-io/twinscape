@@ -235,7 +235,12 @@ def main() -> int:
                   if (!l) return null; l.root.updateMatrixWorld(true);
                   return Array.from(l.root.matrix.elements.slice(0, 4)).map(v => +v.toFixed(4)); }""")
                 page.evaluate("() => window.__twinscape.store.getState().set({ alignByLayer: {} })")
-                check("align controls in splat detail + live matrix", bool(has and m and abs(m[0] - 1.0985) < 0.01), {"has": has, "m": m})
+                time.sleep(2)
+                m2 = page.evaluate("""() => { const e = window.__twinscape.engine;
+                  const l = [...e.layers.values()].find(x => x.def.kind === 'splat');
+                  if (!l) return null; l.root.updateMatrixWorld(true);
+                  return Array.from(l.root.matrix.elements.slice(0, 4)).map(v => +v.toFixed(4)); }""")
+                check("align controls in splat detail + live matrix", bool(has and m and abs(m[0] - 1.1719) < 0.01 and m2 and abs(m2[0] - 1.0808) < 0.01), {"has": has, "m": m, "reset": m2})
             except Exception as ex:
                 check("align controls in splat detail + live matrix", False, str(ex)[:200])
             check("splat ready", srt.get("phase") == "ready" and srt.get("splats", 0) > 100000, srt)
