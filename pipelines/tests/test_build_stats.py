@@ -214,3 +214,20 @@ def test_affine_matrix_and_bake(tmp_path):
     assert abs(v0[0] - ex) < 1e-5 and abs(v0[2] - ez) < 1e-5
     assert v0[1] == -2.0 and v0[3] == 0.5  # untouched columns
     assert v1[1] == -1.0 and v1[3] == 0.25
+
+
+def test_affine_bake_scaleY(tmp_path):
+    """scaleY != 1 routes through the affine bake too, scaling Y about anchorY."""
+    import struct as st
+    from twinscape_pipelines.build import _apply_affine_ply
+    reg = {"anchor": [-1.02, 0.34], "scaleX": 1.0, "scaleZ": 1.0, "yawDeg": 0.0,
+           "translation": [0.0, 0.0], "scaleY": 1.3, "anchorY": -3.85, "translationY": 0.2}
+    hdr = "ply\nformat binary_little_endian 1.0\nelement vertex 1\nproperty float x\nproperty float y\nproperty float z\nproperty float opacity\nend_header\n"
+    row = st.Struct("<ffff")
+    src = tmp_path / "in.ply"; dst = tmp_path / "out.ply"
+    src.write_bytes(hdr.encode() + row.pack(0.0, -2.85, 1.0, 0.5))
+    _apply_affine_ply(src, dst, reg)
+    body = dst.read_bytes()[len(hdr.encode()):]
+    v0 = row.unpack_from(body, 0)
+    assert abs(v0[1] - ((-2.85 + 3.85) * 1.3 - 3.85 + 0.2)) < 1e-5
+    assert v0[0] == 0.0 and v0[2] == 1.0 and v0[3] == 0.5

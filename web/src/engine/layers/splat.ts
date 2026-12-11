@@ -129,7 +129,7 @@ export async function loadSplatLayer(ctx: LayerContext, def: LayerDef): Promise<
       const m = new THREE.Matrix4()
         .makeTranslation(anchor.x + a.translation[0], anchor.y + a.translation[1], anchor.z + a.translation[2])
         .multiply(new THREE.Matrix4().makeRotationY(th))
-        .multiply(new THREE.Matrix4().makeScale(a.scaleX, 1, a.scaleZ))
+        .multiply(new THREE.Matrix4().makeScale(a.scaleX, a.scaleY ?? 1, a.scaleZ))
         .multiply(new THREE.Matrix4().makeTranslation(-anchor.x, -anchor.y, -anchor.z));
       const base = new THREE.Matrix4().compose(root.position, root.quaternion, root.scale);
       root.matrixAutoUpdate = false;

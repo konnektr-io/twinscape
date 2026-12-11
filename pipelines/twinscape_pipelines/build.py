@@ -206,20 +206,25 @@ def _affine_matrix(reg: dict) -> tuple[tuple[float, float], tuple[float, float]]
 
 
 def _apply_affine_ply(src: Path, dst: Path, reg: dict) -> None:
-    """Bake an anisotropic horizontal registration into a PLY cloud.
+    """Bake an anisotropic registration into a PLY cloud.
 
     splat-transform's -s is uniform-only, so R*diag(sx,sz) with sx != sz
-    cannot be expressed as -s/-r/-t actions. This rewrites gaussian centres
-    directly: p' = A(p-a)+a+d in the post-action (Y-up) frame, where A is
-    R(yaw)*diag(scaleX,scaleZ) in XZ. Only centres move; scales/rotations/
-    colours are untouched (a ~5-10% anisotropy makes the covariance error
-    second-order, and the centres are what the fits score).
+    (or any scaleY != 1) cannot be expressed as -s/-r/-t actions. This
+    rewrites gaussian centres directly: p' = A(p-a)+a+d in the post-action
+    (Y-up) frame, where A is R(yaw)*diag(scaleX,scaleZ) in XZ and Y scales
+    about the anchor's Y (``anchorY``, default 0 = pre-lift floor frame)
+    plus ``translationY``. Only centres move; scales/rotations/colours are
+    untouched (at these anisotropies the covariance error is second-order,
+    and the centres are what the fits score).
     """
     (a00, a01), (a10, a11) = _affine_matrix(reg)
     anchor = reg.get("anchor", [COL_X, COL_Z])
     delta = reg.get("translation", [0.0, 0.0])
     ax, az = float(anchor[0]), float(anchor[1])
     dx, dz = float(delta[0]), float(delta[1])
+    sy = float(reg.get("scaleY", 1.0))
+    ay = float(reg.get("anchorY", 0.0))
+    dy = float(reg.get("translationY", 0.0))
     data = src.read_bytes()
     hdr_end = data.index(b"end_header\n") + len(b"end_header\n")
     header = data[:hdr_end].decode()
@@ -227,13 +232,15 @@ def _apply_affine_ply(src: Path, dst: Path, reg: dict) -> None:
     n = int([ln for ln in header.splitlines() if ln.startswith("element vertex")][0].rsplit(" ", 1)[-1])
     import struct as _struct
     row = _struct.Struct("<" + "f" * len(props))
-    ix, iz = props.index("x"), props.index("z")
+    ix, iy, iz = props.index("x"), props.index("y"), props.index("z")
     body = bytearray(data[hdr_end:hdr_end + row.size * n])
     for i in range(n):
         vals = list(row.unpack_from(body, i * row.size))
         x, z = vals[ix] - ax, vals[iz] - az
         vals[ix] = a00 * x + a01 * z + ax + dx
         vals[iz] = a10 * x + a11 * z + az + dz
+        if sy != 1.0 or dy != 0.0:
+            vals[iy] = (vals[iy] - ay) * sy + ay + dy
         row.pack_into(body, i * row.size, *vals)
     dst.write_bytes(header.encode() + bytes(body))
 
@@ -241,7 +248,10 @@ def _apply_affine_ply(src: Path, dst: Path, reg: dict) -> None:
 def recipe_splat(steps: Steps, src: Path, work: Path, opts: dict) -> dict[str, Path]:
     out = {"splat.spz": work / "splat.spz"}
     reg = opts.get("register") or {}
-    anisotropic = float(reg.get("scaleX", reg.get("scale", 1.0))) != float(reg.get("scaleZ", reg.get("scale", 1.0)))
+    _sx = float(reg.get("scaleX", reg.get("scale", 1.0)))
+    _sz = float(reg.get("scaleZ", reg.get("scale", 1.0)))
+    _sy = float(reg.get("scaleY", 1.0))
+    anisotropic = _sx != _sz or _sy != 1.0 or float(reg.get("translationY", 0.0)) != 0.0
     if anisotropic:
         # two stages: actions -> intermediate PLY (Y-up), affine bake, -> SPZ
         staged = work / "staged.ply"

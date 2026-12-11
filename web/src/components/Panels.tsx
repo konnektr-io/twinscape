@@ -139,6 +139,7 @@ function LayerDetail({ layer }: { layer: LayerDef }) {
 function composedRegister(layer: LayerDef, a: SplatAlign): any {
   const reg = (layer.build?.options?.register ?? {}) as any;
   const sx0 = Number(reg.scaleX ?? reg.scale ?? 1), sz0 = Number(reg.scaleZ ?? reg.scale ?? 1);
+  const sy0 = Number(reg.scaleY ?? 1);
   const yaw0 = Number(reg.yawDeg ?? 0);
   const [dx0, dz0] = (reg.translation ?? [0, 0]) as [number, number];
   const anchor = (reg.anchor ?? [-1.02, 0.34]) as [number, number];
@@ -159,11 +160,15 @@ function composedRegister(layer: LayerDef, a: SplatAlign): any {
     Au[0][0] * dx0 + Au[0][1] * dz0 + a.translation[0],
     Au[1][0] * dx0 + Au[1][1] * dz0 + a.translation[2],
   ];
-  return { anchor, scaleX: +sx.toFixed(4), scaleZ: +sz.toFixed(4), yawDeg: +yawDeg.toFixed(2),
+  const sy = +((a.scaleY ?? 1) * sy0).toFixed(4);
+  const out: any = { anchor, scaleX: +sx.toFixed(4), scaleZ: +sz.toFixed(4), yawDeg: +yawDeg.toFixed(2),
            translation: [+d[0].toFixed(4), +d[1].toFixed(4)] };
+  if (sy !== 1) out.scaleY = sy;
+  if (a.translation[1]) out.translationY = +a.translation[1].toFixed(4);
+  return out;
 }
 
-const DEFAULT_ALIGN: SplatAlign = { translation: [0, 0, 0], yawDeg: 0, scaleX: 1, scaleZ: 1 };
+const DEFAULT_ALIGN: SplatAlign = { translation: [0, 0, 0], yawDeg: 0, scaleX: 1, scaleY: 1, scaleZ: 1 };
 
 /** Per-splat-layer manual alignment controls, shown inside the layer's
  * expandable detail (only while that splat is visible). Live delta on top of
@@ -185,7 +190,7 @@ export function AlignControls({ layer }: { layer: LayerDef }) {
     useStore.getState().set({ alignByLayer: rest });
   };
   const composed = composedRegister(layer, align);
-  const dirty = align.translation.some((v) => v !== 0) || align.yawDeg !== 0 || align.scaleX !== 1 || align.scaleZ !== 1;
+  const dirty = align.translation.some((v) => v !== 0) || align.yawDeg !== 0 || align.scaleX !== 1 || (align.scaleY ?? 1) !== 1 || align.scaleZ !== 1;
   const slider = (label: string, value: number, min: number, max: number, step: number, fmt: (v: number) => string,
                   onChange: (v: number) => void, testid: string) => (
     <div className="flex items-center gap-1" data-testid={testid}>
@@ -202,8 +207,9 @@ export function AlignControls({ layer }: { layer: LayerDef }) {
       {slider("move z (m)", align.translation[2], -5, 5, 0.05, (v) => v.toFixed(2), (v) => setT(2, v), `align-${layer.id}-z`)}
       {slider("height y (m)", align.translation[1], -1.5, 1.5, 0.05, (v) => v.toFixed(2), (v) => setT(1, v), `align-${layer.id}-y`)}
       {slider("yaw (°)", align.yawDeg, -25, 25, 0.25, (v) => `${v > 0 ? "+" : ""}${v.toFixed(2)}`, (v) => set({ yawDeg: v }), `align-${layer.id}-yaw`)}
-      {slider("scale x", align.scaleX, 0.7, 1.6, 0.005, (v) => v.toFixed(3), (v) => set({ scaleX: v }), `align-${layer.id}-sx`)}
-      {slider("scale z", align.scaleZ, 0.7, 1.6, 0.005, (v) => v.toFixed(3), (v) => set({ scaleZ: v }), `align-${layer.id}-sz`)}
+      {slider("scale x", align.scaleX, 0.5, 2.2, 0.005, (v) => v.toFixed(3), (v) => set({ scaleX: v }), `align-${layer.id}-sx`)}
+      {slider("scale y (vert)", align.scaleY ?? 1, 0.5, 2.2, 0.005, (v) => v.toFixed(3), (v) => set({ scaleY: v }), `align-${layer.id}-sy`)}
+      {slider("scale z", align.scaleZ, 0.4, 1.8, 0.005, (v) => v.toFixed(3), (v) => set({ scaleZ: v }), `align-${layer.id}-sz`)}
       <div className="flex flex-wrap gap-1 pt-0.5">
         <Btn onClick={reset} disabled={!dirty} testid={`align-${layer.id}-reset`}><RefreshCw size={12} /> reset</Btn>
         <Btn onClick={() => {

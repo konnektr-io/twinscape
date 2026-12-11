@@ -38,6 +38,7 @@ export interface SplatAlign {
   yawDeg: number;
   /** additional scale factors (multiplied onto the baked asset) */
   scaleX: number;
+  scaleY: number;
   scaleZ: number;
 }
 
