@@ -22,6 +22,7 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import math
 import os
 import shutil
 import struct
@@ -140,11 +141,70 @@ def recipe_gltf(steps: Steps, src: Path, work: Path, opts: dict) -> dict[str, Pa
     return out
 
 
+COL_X, COL_Z = -1.02, 0.34  # IFC HE200B column, site frame (the anchor of the fit)
+
+
+def _register_steps(reg: dict) -> list[str]:
+    """Bake a horizontal similarity into the asset (post-actions frame).
+
+    The registration is the column-vector map
+
+        p' = s * R(yaw) * (p - a) + a + d
+
+    with R(yaw) a rotation about +Y. Measured against splat-transform 3.13.1
+    (probed on synthetic single-gaussian clouds, 2026-12-10):
+
+      * ``-r "0,g,0"`` applies, in the column convention, the XZ block
+        ``[[cos g, -sin g], [sin g, cos g]]`` -- so ``g = yaw`` realises R(yaw)
+        directly (-yaw gives the transpose, which scores much worse).
+      * ``-t "tx,ty,tz"`` is NOT a plain translation: it maps to the offset
+        ``(-tx, -ty, +tz)`` (x/y sign-flipped, z as given). A naive
+        ``-t t_des`` therefore lands ~2*tx off in x. The offset we actually
+        want is ``t = a + d - s*R*a``; passing ``-t "-tx,0,tz"`` realises it.
+
+    One invocation ``-s s -r "0,yaw,0" -t "-tx,0,tz"`` (after the build
+    actions) was verified to reproduce the fit on the output cloud:
+    mean wall distance 0.399 -> 0.299 m, points within 0.35 m of the anchor
+    column 430 -> 5,886 (the same numbers as the Python similarity fit on
+    the raw cloud, 0.304/0.282 depending on sample -- the asset round-trip
+    through SPZ is the dominant residual, not the composition).
+    """
+    anchor = reg.get("anchor", [COL_X, COL_Z])
+    delta = reg.get("translation", [0.0, 0.0])
+    ax, az = float(anchor[0]), float(anchor[1])
+    dx, dz = float(delta[0]), float(delta[1])
+    s = float(reg.get("scale", 1.0))
+    yaw = float(reg.get("yawDeg", 0.0))
+    if s == 1.0 and yaw == 0.0 and dx == 0.0 and dz == 0.0:
+        return []
+    th = math.radians(yaw)
+    cos_, sin_ = math.cos(th), math.sin(th)
+    # offset t = a + d - s*R*a, with R*a = (ax*cos - az*sin, ax*sin + az*cos)
+    rax = ax * cos_ - az * sin_
+    raz = ax * sin_ + az * cos_
+    tx = ax + dx - s * rax
+    tz = az + dz - s * raz
+    steps: list[str] = []
+    if s != 1.0:
+        steps += ["-s", repr(s)]
+    if yaw != 0.0:
+        steps += ["-r", f"0,{yaw:g},0"]
+    if tx != 0.0 or tz != 0.0:
+        # splat-transform applies -t as (-tx, -ty, +tz): negate x.
+        steps += ["-t", f"{(-tx):g},0,{tz:g}"]
+    return steps
+
+
 def recipe_splat(steps: Steps, src: Path, work: Path, opts: dict) -> dict[str, Path]:
     out = {"splat.spz": work / "splat.spz"}
     cmd = [_bin("splat-transform"), "-w", "-q", str(src)]
     # e.g. ["-r", "90,0,0"] to bring a Z-up capture into glTF's Y-up
     cmd += [str(x) for x in opts.get("actions", [])]
+    # horizontal registration (scale/yaw/translation about an anchor), baked
+    # into the asset so the runtime transform stays a pure vertical lift.
+    reg = opts.get("register")
+    if reg:
+        cmd += _register_steps(reg)
     cmd += ["--filter-nan", str(out["splat.spz"])]
     steps.run("splat-transform -> .spz", cmd)
     stats = steps.run("splat stats", [_bin("splat-transform"), str(out["splat.spz"]), "--stats", "null"])

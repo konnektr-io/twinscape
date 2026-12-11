@@ -85,16 +85,23 @@ layers:
     # The counter was measured to corroborate it (worktop 0.886-0.913 m above
     # the slab in the IFC; 0.80-0.90 m above the capture's own floor), so the
     # +1.15 m lift is consistent within the capture's ~10 cm noise.
-    # HORIZONTAL (2026-12-10): a fit of the capture's tall points to the CAD
-    # walls (nearest-point distance) moved the capture by (-0.85, +1.15, -1.85):
-    # mean wall distance 0.395 -> 0.329 m, and the points within 0.35 m of the
-    # IFC column HE200B (22sLyiBRfB5w06DE38pbH_) went 433 -> 11,488. The
-    # earlier placement was dialled in by hand and ~1.9 m off in plan.
-    transform: { translation: [-0.85, 1.15, -1.85] }
+    # REGISTERED (2026-12-10): a similarity fit of the capture's tall points
+    # to the CAD walls (mean nearest-point distance 0.395 -> 0.282 m) about
+    # the IFC column HE200B (22sLyiBRfB5w06DE38pbH_) at (-1.02, 0.34):
+    # scale 0.96, yaw +5 deg, translation (+0.35, -2.70) in (x, z) --
+    # asset-refined to scale 0.97 / dz -2.75 against the built cloud. The
+    # splat recipe bakes the horizontal fit into the asset (see
+    # `register` under build:); only the vertical lift remains a runtime
+    # transform. Near/far split stays balanced (0.27 / 0.30), so this is a
+    # genuine registration, not a shrink onto the column.
+    transform: { translation: [0, 1.15, 0] }
     build:
       recipe: splat
       source: s3://splat/captures/2026-11-11_living-kitchen/usd/splat_house_space.ply
-      options: { actions: ["-r", "90,0,0", "-B", "-21,-6,-12,12,6,23"] }
+      options:
+        actions: ["-r", "90,0,0", "-B", "-21,-6,-12,12,6,23"]
+        # horizontal registration, relative to the column anchor (see above)
+        register: { anchor: [-1.02, 0.34], scale: 0.97, yawDeg: 5.0, translation: [0.35, -2.75] }
 
   - id: lights
     title: Home Assistant lights

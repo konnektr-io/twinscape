@@ -155,3 +155,35 @@ def test_build_records_stats_then_diff(tmp_path, monkeypatch):
     assert row["triangles"]["after"] == 8
     assert row["triangles"]["delta"] == 4
     assert row["bytes"]["delta"] == second["outputs"]["model.glb"]["bytes"] - first["outputs"]["model.glb"]["bytes"]
+
+# --------------------------------------------------------------------- register
+
+def test_register_steps_identity_is_empty():
+    from twinscape_pipelines.build import _register_steps
+    assert _register_steps({"scale": 1.0, "yawDeg": 0.0, "translation": [0.0, 0.0]}) == []
+
+
+def test_register_steps_sign_convention():
+    """splat-transform 3.13.1: -r "0,g,0" applies XZ block [[c,-s],[s,c]] (g=yaw),
+    and -t (tx,ty,tz) maps to offset (-tx,-ty,+tz). One invocation must
+    therefore be -s s -r "0,yaw,0" -t "-tx,0,tz" with t = a+d-s*R*a."""
+    import math
+    from twinscape_pipelines.build import _register_steps
+    reg = {"anchor": [-1.02, 0.34], "scale": 0.97, "yawDeg": 5.0, "translation": [0.35, -2.75]}
+    steps = _register_steps(reg)
+    th = math.radians(5.0); c, sn = math.cos(th), math.sin(th)
+    ax, az = -1.02, 0.34
+    rax = ax * c - az * sn; raz = ax * sn + az * c
+    tx = ax + 0.35 - 0.97 * rax; tz = az - 2.75 - 0.97 * raz
+    assert steps[0:2] == ["-s", "0.97"]
+    assert steps[2:4] == ["-r", "0,5,0"]
+    assert steps[4] == "-t"
+    parts = steps[5].split(",")
+    assert abs(float(parts[0]) - (-tx)) < 1e-5
+    assert parts[1] == "0"
+    assert abs(float(parts[2]) - tz) < 1e-5
+
+
+def test_register_steps_no_yaw_or_scale():
+    from twinscape_pipelines.build import _register_steps
+    assert _register_steps({"scale": 1.0, "yawDeg": 0.0, "translation": [1.0, 2.0]}) == ["-t", "-1,0,2"]
