@@ -174,6 +174,15 @@ export async function loadSplatLayer(ctx: LayerContext, def: LayerDef): Promise<
         .multiply(new THREE.Matrix4().makeTranslation(-anchor.x, -anchor.y, -anchor.z));
       // compose on top of the runtime-registered base (or the manifest
       // transform when no runtime register is active)
+      // identity delta -> restore the base exactly (re-applying the matrix
+      // would double-apply the runtime register on every reset)
+      if (a.translation[0] === 0 && a.translation[1] === 0 && a.translation[2] === 0 &&
+          a.yawDeg === 0 && a.scaleX === 1 && (a.scaleY ?? 1) === 1 && a.scaleZ === 1) {
+        if ((root as any)._regBase) root.matrix.copy((root as any)._regBase);
+        root.matrixWorldNeedsUpdate = true;
+        ctx.requestRender();
+        return;
+      }
       const base = (root as any)._regBase
         ? (root as any)._regBase.clone()
         : new THREE.Matrix4().compose(root.position, root.quaternion, root.scale);
