@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { HaState, IfcIndex, LayerDef, LayerRuntime, SceneDef, Selection } from "../../types";
+import type { HaState, IfcIndex, LayerDef, LayerRuntime, SceneDef, SectionBox, Selection } from "../../types";
 
 /** Everything a layer plugin may touch. Plugins never reach into React. */
 export interface LayerContext {
@@ -24,6 +24,8 @@ export interface Filter {
   hiddenTypes: Set<string>;
   /** if set, only these keys stay visible (isolation) */
   isolate: Set<string> | null;
+  /** world-space clip box (site frame); null/missing side = unbounded */
+  section?: SectionBox | null;
 }
 
 export interface LoadedLayer {

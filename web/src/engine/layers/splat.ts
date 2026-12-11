@@ -28,6 +28,58 @@ export async function loadSplatLayer(ctx: LayerContext, def: LayerDef): Promise<
   root.userData.layerId = def.id;
   root.add(mesh);
   applyTransform(root, def);
+
+  // ---- section clipping -------------------------------------------------
+  // Spark compiles its own gsplat shader, so material.clippingPlanes does
+  // nothing here. Instead we install a worldModifier that zeroes the opacity
+  // of gaussians whose centre is outside the section box; the vertex shader
+  // then discards them (alpha < minAlpha). Box in site/world frame with
+  // +-1e9 for unbounded sides, held in two DynoVec3 uniforms so changing
+  // the section is a value write, not a rebuild.
+  const sectionUniforms = {
+    min: null as any,
+    max: null as any,
+  };
+  let pendingSection: any = null;
+  const applySection = (box: any) => {
+    pendingSection = box;
+    if (!sectionUniforms.min || !sectionUniforms.max) return;
+    const BIG = 1e9;
+    const mn = box?.min, mx = box?.max;
+    sectionUniforms.min.uniform.value.set(
+      mn?.[0] ?? -BIG, mn?.[1] ?? -BIG, mn?.[2] ?? -BIG);
+    sectionUniforms.max.uniform.value.set(
+      mx?.[0] ?? BIG, mx?.[1] ?? BIG, mx?.[2] ?? BIG);
+    ctx.requestRender();
+  };
+  (async () => {
+    try {
+      const sp: any = await import("@sparkjsdev/spark");
+      const d: any = sp.dyno;
+      if (!d?.dynoBlock || !d?.splitGsplat || !d?.combineGsplat) return;
+      sectionUniforms.min = d.dynoVec3(new THREE.Vector3(-1e9, -1e9, -1e9));
+      sectionUniforms.max = d.dynoVec3(new THREE.Vector3(1e9, 1e9, 1e9));
+      const mod = d.dynoBlock(
+        { gsplat: d.Gsplat },
+        { gsplat: d.Gsplat },
+        ({ gsplat }: any) => {
+          if (!gsplat) throw new Error("No gsplat input");
+          const { center, opacity } = d.splitGsplat(gsplat).outputs;
+          const loOk = d.all(d.greaterThanEqual(center, sectionUniforms.min.outputs.value));
+          const hiOk = d.all(d.lessThanEqual(center, sectionUniforms.max.outputs.value));
+          const keep = d.and(loOk, hiOk);
+          const newOpacity = d.select(keep, opacity, d.dynoConst("float", 0));
+          return { gsplat: d.combineGsplat({ gsplat, opacity: newOpacity }) };
+        },
+      );
+      mesh.worldModifier = mod;
+      (mesh as any).updateGenerator?.();
+      if (pendingSection !== null) applySection(pendingSection);
+      ctx.requestRender();
+    } catch (e) {
+      console.warn("section modifier unavailable", e);
+    }
+  })();
   ctx.three.add(root);
   root.visible = def.visible !== false;
   ctx.report({ phase: "ready", loadMs: Math.round(performance.now() - t0), splats: (mesh as any).numSplats ?? 0,
@@ -62,6 +114,11 @@ export async function loadSplatLayer(ctx: LayerContext, def: LayerDef): Promise<
     },
     setTransform(d) {
       applyTransform(root, d);
+      ctx.requestRender();
+    },
+    applyFilter(f) {
+      // only the section matters for splats; storey/type filters are IFC-side
+      applySection((f as any).section ?? null);
       ctx.requestRender();
     },
     dispose() {

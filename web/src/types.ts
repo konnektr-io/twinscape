@@ -41,6 +41,22 @@ export interface ViewDef {
   layers?: string[];
   lighting?: "day" | "night" | "auto";
   chrome?: "full" | "minimal";
+  /** clip to this storey/level's height band on load */
+  level?: string;
+  section?: SectionBox | null;
+}
+
+export interface SectionBox {
+  /** world-space (site frame) min/max corners; a null side = unbounded */
+  min?: Vec3 | null;
+  max?: Vec3 | null;
+}
+
+export interface SceneLevel {
+  storey?: string;
+  title?: string;
+  /** site-frame Y range to keep, e.g. [-2.8, -0.3] for the ground floor */
+  y: [number, number];
 }
 
 export interface SceneDef {
@@ -49,6 +65,10 @@ export interface SceneDef {
   title: string;
   storage: { bucket: string; prefix: string };
   camera?: { position: Vec3; target: Vec3 };
+  /** predefined height bands (one per floor), kept in the manifest */
+  levels?: SceneLevel[];
+  /** default clip box for a view (per-view override lives on ViewDef) */
+  section?: SectionBox | null;
   layers: LayerDef[];
   bindings?: { layer?: string; lights?: LightBinding[] };
   views?: Record<string, ViewDef>;

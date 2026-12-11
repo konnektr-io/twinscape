@@ -1,8 +1,8 @@
 import { create } from "zustand";
 import type { FrameStats } from "./engine/Engine";
-import type { HaState, LayerRuntime, LayerStatus, SceneDef, Selection, ViewDef } from "./types";
+import type { HaState, LayerRuntime, LayerStatus, SceneDef, SectionBox, Selection, ViewDef } from "./types";
 
-export const ALL_PANELS = ["layers", "inspector", "lights", "pipelines", "debug", "storeys", "scene"];
+export const ALL_PANELS = ["layers", "inspector", "lights", "pipelines", "debug", "storeys", "section", "scene"];
 
 interface State {
   sceneId: string | null;
@@ -18,6 +18,8 @@ interface State {
   haLink: boolean;
   night: boolean;
   storeys: string[] | null; // null = all
+  /** active section/clip box (world/site frame); null = no clipping */
+  section: SectionBox | null;
   hiddenTypes: string[];
   frame: FrameStats | null;
   errors: string[];
@@ -44,6 +46,7 @@ export const useStore = create<State>((set, get) => ({
   haLink: false,
   night: false,
   storeys: null,
+  section: null,
   hiddenTypes: [],
   frame: null,
   errors: [],
@@ -53,7 +56,8 @@ export const useStore = create<State>((set, get) => ({
     const visible: Record<string, boolean> = {};
     for (const l of scene.layers) visible[l.id] = only ? only.has(l.id) : l.visible !== false;
     set({ scene, sceneId: scene.id, viewId, view, visible, sceneDirty: false,
-      night: view.lighting === "night" || (view.lighting === "auto" && isDark()) });
+      night: view.lighting === "night" || (view.lighting === "auto" && isDark()),
+      section: initialSection(scene, view) });
   },
   patchScene(fn) {
     const s = structuredClone(get().scene);
@@ -85,4 +89,15 @@ function isDark(): boolean {
 
 export function panelsOf(view: ViewDef): Set<string> {
   return new Set(view.panels ?? ALL_PANELS);
+}
+
+/** Resolve the initial clip box for a scene+view: view.section > view.level
+ * (matched against manifest levels by storey or title) > scene.section. */
+export function initialSection(scene: SceneDef, view: ViewDef): SectionBox | null {
+  if (view.section !== undefined) return view.section;
+  if (view.level) {
+    const lvl = (scene.levels ?? []).find((l) => l.storey === view.level || l.title === view.level);
+    if (lvl) return { min: [null, lvl.y[0], null] as any, max: [null, lvl.y[1], null] as any };
+  }
+  return scene.section ?? null;
 }

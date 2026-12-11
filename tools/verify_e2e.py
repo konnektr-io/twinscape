@@ -184,6 +184,17 @@ def main() -> int:
         shot(page, out / "storey_plus1.png")
         page.evaluate("() => window.__twinscape.store.getState().set({storeys: null})")
 
+        # section box: clips geometry by height (not by anchor storey)
+        secs = page.evaluate("() => window.__twinscape.store.getState().scene.levels")
+        check("manifest carries predefined levels", secs and len(secs) >= 2, secs)
+        lvl = (secs or [{}])[0]
+        page.evaluate("() => window.__twinscape.store.getState().set({section: window.__twinscape.store.getState().scene.levels[0] ? {min: [null, window.__twinscape.store.getState().scene.levels[0].y[0], null], max: [null, window.__twinscape.store.getState().scene.levels[0].y[1], null]} : null})")
+        time.sleep(1.5); clipped = drawn()
+        check("section clip removes geometry above the level", clipped < before, {"all": before, "clipped": clipped, "level": lvl})
+        page.evaluate("() => window.__twinscape.store.getState().set({section: null})")
+        time.sleep(1.5); restored = drawn()
+        check("clearing the section restores the drawing", restored >= 0.9 * before, {"clipped": clipped, "restored": restored})
+
         # night mode
         page.evaluate("() => window.__twinscape.store.getState().set({night: true})")
         time.sleep(1)

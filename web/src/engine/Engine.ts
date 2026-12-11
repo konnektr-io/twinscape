@@ -5,6 +5,7 @@ import type { HaState, IfcIndex, LayerDef, LayerRuntime, SceneDef, Selection } f
 import { loadGltfLayer } from "./layers/gltf";
 import { loadHaLightsLayer } from "./layers/haLights";
 import type { Filter, LayerContext, LayerFactory, LoadedLayer } from "./layers/types";
+import { sectionToPlanes } from "./section";
 
 /** Layer kinds -> loaders. New formats plug in here (and only here). */
 export const LAYER_KINDS: Record<string, LayerFactory> = {
@@ -50,7 +51,7 @@ export class Engine {
   private sun = new THREE.DirectionalLight(0xffffff, 1.6);
   private envTex: THREE.Texture;
   private helpers = new THREE.Group();
-  private filter: Filter = { storeys: null, hiddenTypes: new Set(), isolate: null };
+  private filter: Filter = { storeys: null, hiddenTypes: new Set(), isolate: null, section: null };
   private sceneDef: SceneDef | null = null;
   private resizeObs: ResizeObserver;
   private down = { x: 0, y: 0, t: 0 };
@@ -62,6 +63,7 @@ export class Engine {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.localClippingEnabled = true;
     canvasHost.appendChild(this.renderer.domElement);
     this.renderer.domElement.style.display = "block";
     this.renderer.domElement.style.touchAction = "none";
@@ -133,6 +135,7 @@ export class Engine {
         this.layers.set(id, layer);
         layer.setVisible(this.wantVisible.get(id) ?? true);
         layer.applyFilter?.(this.filter);
+        this.applyClipToNew(layer);
         layer.onHaStates?.(this.haStates, this.night);
         return layer;
       } catch (e) {
@@ -184,6 +187,27 @@ export class Engine {
     this.requestRender();
   }
 
+  /** Apply (or clear) the section box. Meshes respect material.clippingPlanes;
+   * splats are clipped by rebuilding their visible set -- see the splat
+   * layer's applyFilter, which reads the same Filter.section. */
+  setSection(box: import("../types").SectionBox | null): void {
+    this.filter = { ...this.filter, section: box };
+    const planes = sectionToPlanes(box);
+    this.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || (o as any).isSplatMesh) return;
+      for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+        if (mat && "clippingPlanes" in mat) {
+          (mat as THREE.Material).clippingPlanes = planes.length ? planes : null;
+          (mat as THREE.Material).clipShadows = true;
+          mat.needsUpdate = false;
+        }
+      }
+    });
+    for (const l of this.layers.values()) l.applyFilter?.(this.filter);
+    this.requestRender();
+  }
+
   setNight(night: boolean): void {
     this.night = night;
     // a dim moonlit fill so night reads as evening, not as a cut-out
@@ -200,6 +224,22 @@ export class Engine {
   setHaStates(states: Record<string, HaState>): void {
     this.haStates = states;
     for (const l of this.layers.values()) l.onHaStates?.(states, this.night);
+  }
+
+  /** Give a freshly loaded layer the current section planes (meshes only;
+   * splats read Filter.section in their own applyFilter). */
+  private applyClipToNew(layer: LoadedLayer): void {
+    const planes = sectionToPlanes(this.filter.section ?? null);
+    layer.root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || (o as any).isSplatMesh) return;
+      for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+        if (mat && "clippingPlanes" in mat) {
+          (mat as THREE.Material).clippingPlanes = planes.length ? planes : null;
+          (mat as THREE.Material).clipShadows = true;
+        }
+      }
+    });
   }
 
   highlight(sel: Selection | null): void {

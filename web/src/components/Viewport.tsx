@@ -65,6 +65,7 @@ export function Viewport() {
         if (s.selection !== prev.selection) e.highlight(s.selection);
         if (s.storeys !== prev.storeys || s.hiddenTypes !== prev.hiddenTypes)
           e.setFilter({ storeys: s.storeys ? new Set(s.storeys) : null, hiddenTypes: new Set(s.hiddenTypes) });
+        if (s.section !== prev.section) e.setSection(s.section);
         if (s.scene !== prev.scene && s.scene && prev.scene)
           for (const l of s.scene.layers) {
             const old = prev.scene.layers.find((x) => x.id === l.id);

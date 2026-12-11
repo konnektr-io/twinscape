@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Home, LayoutDashboard, Moon, Sun } from "lucide-react";
 import { api, subscribeHa } from "./api";
-import { DebugPanel, InspectorPanel, LayersPanel, LightsPanel, PipelinesPanel, ScenePanel, StoreysPanel } from "./components/Panels";
+import { DebugPanel, InspectorPanel, LayersPanel, LightsPanel, PipelinesPanel, ScenePanel, SectionPanel, StoreysPanel } from "./components/Panels";
 import { Viewport } from "./components/Viewport";
 import { Badge, Btn, cx } from "./lib/ui";
 import { panelsOf, useStore } from "./store";
@@ -126,6 +126,9 @@ function SceneView({ sceneId, viewId }: { sceneId: string; viewId: string }) {
           {panels.has("storeys") && (
             <div className="pointer-events-auto rounded-lg border border-slate-800 bg-slate-950/80 p-2 backdrop-blur"><StoreysPanel compact /></div>
           )}
+          {panels.has("section") && (
+            <div className="pointer-events-auto rounded-lg border border-slate-800 bg-slate-950/80 p-2 backdrop-blur"><SectionPanel compact /></div>
+          )}
           {panels.has("lights") && (
             <div className="pointer-events-auto max-h-[45vh] w-full overflow-auto rounded-lg border border-slate-800 bg-slate-950/80 p-2 backdrop-blur sm:ml-auto sm:w-72">
               <LightsPanel compact />
@@ -137,6 +140,7 @@ function SceneView({ sceneId, viewId }: { sceneId: string; viewId: string }) {
           <aside className="absolute bottom-2 left-2 top-14 w-72 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/85 backdrop-blur">
             {panels.has("layers") && <LayersPanel />}
             <StoreysPanel />
+            {panels.has("section") && <SectionPanel />}
             {panels.has("scene") && <ScenePanel />}
           </aside>
           <aside className="absolute bottom-2 right-2 top-14 w-80 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/85 backdrop-blur">

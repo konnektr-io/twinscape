@@ -152,6 +152,62 @@ export function StoreysPanel({ compact }: { compact?: boolean }) {
   return compact ? body : <Section title="Storeys">{body}<CategoryFilter /></Section>;
 }
 
+/** Section/clip views: predefined per-floor height bands from the manifest
+ * plus a free-form box. Distinct from the storey filter above (which hides
+ * whole IFC elements by anchor storey): a clip CUTS geometry at the box,
+ * including columns/beams anchored elsewhere, and it works on splats too. */
+export function SectionPanel({ compact }: { compact?: boolean }) {
+  const scene = useStore((s) => s.scene);
+  const section = useStore((s) => s.section);
+  const set = (box: any) => useStore.getState().set({ section: box });
+  if (!scene) return null;
+  const levels = scene.levels ?? [];
+  const isLevel = (y: [number, number]) =>
+    section?.min?.[1] === y[0] && section?.max?.[1] === y[1] &&
+    section?.min?.[0] == null && section?.max?.[0] == null &&
+    section?.min?.[2] == null && section?.max?.[2] == null;
+  const num = (v: any, d: number) => (v == null || v === "Infinity" || v === "-Infinity" ? d : Number(v));
+  const curMin = [num(section?.min?.[0], -999), num(section?.min?.[1], -999), num(section?.min?.[2], -999)];
+  const curMax = [num(section?.max?.[0], 999), num(section?.max?.[1], 999), num(section?.max?.[2], 999)];
+  const setAxis = (side: "min" | "max", axis: number, val: number) => {
+    const next: any = { min: section?.min ? [...section.min] : [null, null, null],
+                        max: section?.max ? [...section.max] : [null, null, null] };
+    next[side][axis] = (val <= -900 || val >= 900) ? null : val;
+    set(next);
+  };
+  const clear = () => set(null);
+  const body = (
+    <div className="space-y-2" data-testid="section-panel">
+      <div className="flex flex-wrap gap-1">
+        <Btn active={!section} onClick={clear} testid="section-off">Off</Btn>
+        {levels.map((l) => (
+          <Btn key={l.storey ?? l.title} active={isLevel(l.y)}
+            onClick={() => set({ min: [null, l.y[0], null], max: [null, l.y[1], null] })}
+            testid={`section-level-${(l.storey ?? l.title ?? "").replace(/[^A-Za-z0-9]+/g, "-")}`}>
+            {l.title ?? (l.storey ?? "").replace(/^[AS]_/, "")}
+          </Btn>
+        ))}
+      </div>
+      <div className="text-[10px] text-slate-500">free box (site frame, m) — empty = unbounded</div>
+      {(["x", "y", "z"] as const).map((axis, i) => (
+        <div key={axis} className="flex items-center gap-1 text-[11px]">
+          <span className="w-3 uppercase text-slate-500">{axis}</span>
+          <span className="text-slate-500">≥</span>
+          <input type="number" step="0.1" placeholder="−∞" defaultValue={curMin[i] <= -900 ? "" : curMin[i]}
+            onChange={(e) => setAxis("min", i, e.target.value === "" ? -999 : Number(e.target.value))}
+            className="w-16 rounded border border-slate-700 bg-slate-950 px-1 py-0.5 text-right tabular-nums" data-testid={`section-min-${axis}`} />
+          <span className="text-slate-500">≤</span>
+          <input type="number" step="0.1" placeholder="+∞" defaultValue={curMax[i] >= 900 ? "" : curMax[i]}
+            onChange={(e) => setAxis("max", i, e.target.value === "" ? 999 : Number(e.target.value))}
+            className="w-16 rounded border border-slate-700 bg-slate-950 px-1 py-0.5 text-right tabular-nums" data-testid={`section-max-${axis}`} />
+        </div>
+      ))}
+      {section && <Btn onClick={clear} testid="section-clear">clear section</Btn>}
+    </div>
+  );
+  return compact ? body : <Section title="Section">{body}</Section>;
+}
+
 /** IFC classes with counts; click to hide/show a whole category (roofs, ducts, ...). */
 function CategoryFilter() {
   const idx = useIndex();

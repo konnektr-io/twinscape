@@ -18,6 +18,14 @@ storage:
   bucket: bim
   prefix: twinscape/achterhekers57
 
+# Predefined height bands (site frame Y, metres) for the section tool (#14).
+# The storey filter hides whole elements by anchor storey; a level CLIPS
+# everything outside the band, columns and beams included.
+levels:
+  - { storey: A_Gelijkvloers Vloer, title: Ground floor, y: [-2.8, -0.3] }
+  - { storey: A_Verdieping +1, title: Floor +1, y: [0.0, 2.5] }
+  - { storey: A_Verdieping +2, title: Attic, y: [2.7, 4.8] }
+
 camera:
   position: [-14, 14, 22]
   target: [-2, 0, 2]
@@ -134,7 +142,7 @@ views:
     panels: [layers, inspector, lights, pipelines, debug]
   home:
     title: Home
-    panels: [lights, storeys]
+    panels: [lights, storeys, section]
     layers: [house, lights]
     lighting: night
     chrome: minimal
