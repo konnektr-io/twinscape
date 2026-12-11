@@ -28,8 +28,8 @@ export interface Filter {
   isolate: Set<string> | null;
   /** world-space clip box (site frame); null/missing side = unbounded */
   section?: SectionBox | null;
-  /** manual splat alignment delta (splat layers only) */
-  align?: SplatAlign;
+  /** manual splat alignment deltas by layer id (splat layers only); __default__ applies to any splat without its own */
+  align?: Record<string, SplatAlign>;
   /** per-entity light offset in site frame (ha-lights layer) */
   lightOffsets?: Record<string, Vec3>;
 }

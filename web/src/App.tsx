@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Home, LayoutDashboard, Moon, Sun } from "lucide-react";
 import { api, subscribeHa } from "./api";
-import { AlignPanel, DebugPanel, InspectorPanel, LayersPanel, LightsPanel, PipelinesPanel, ScenePanel, SectionPanel, StoreysPanel } from "./components/Panels";
+import { DebugPanel, InspectorPanel, LayersPanel, LightsPanel, PipelinesPanel, ScenePanel, SectionPanel, StoreysPanel } from "./components/Panels";
 import { Viewport } from "./components/Viewport";
 import { Badge, Btn, cx } from "./lib/ui";
 import { panelsOf, useStore } from "./store";
@@ -144,7 +144,6 @@ function SceneView({ sceneId, viewId }: { sceneId: string; viewId: string }) {
             {panels.has("layers") && <LayersPanel />}
             <StoreysPanel />
             {panels.has("section") && <SectionPanel />}
-            <AlignPanel />
             {panels.has("scene") && <ScenePanel />}
           </aside>
           <aside className="absolute bottom-2 right-2 top-14 w-80 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/85 backdrop-blur">

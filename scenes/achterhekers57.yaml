@@ -101,8 +101,8 @@ layers:
     # uniform fit (0.89/-8.5deg) fixed the column but the user still saw
     # rotation/scale error on furniture (sofa/table/island). The capture is
     # anisotropic (the old bim-viewer needed scaleY 0.685 on the raw cloud),
-    # so the final fit is affine: A = R(-7deg)*diag(0.945, 0.915) about the
-    # HE200B column at (-1.02, 0.34), peak 0.25 m off the column (soft-pinned), d (-0.818,-1.498).
+    # so the final fit is affine: A = R(-7deg)*diag(1.1151, 1.0797) about the
+    # HE200B column at (-1.02, 0.34), composed from the v0.1.10 manual-align hand-off (user dialled to ~95% in the browser, scale sliders maxed at 1.18 -- ranges widened in v0.1.11), d (-1.631,-1.481).
     # Built-cloud verification (footprint-restricted structural fit, mean NN
     # to CAD walls in the capture footprint): fwd 0.319 m, reverse 0.631 m,
     # far subset 0.318 m; 10,428 pts within 0.35 m of the column (15,044
@@ -120,7 +120,7 @@ layers:
       options:
         actions: ["-r", "90,0,0", "-B", "-21,-6,-12,12,6,23"]
         # horizontal registration, relative to the column anchor (see above)
-        register: { anchor: [-1.02, 0.34], scaleX: 0.945, scaleZ: 0.915, yawDeg: -7.0, translation: [-0.8182, -1.4976] }
+        register: { anchor: [-1.02, 0.34], scaleX: 1.1151, scaleZ: 1.0797, yawDeg: -14.25, translation: [-1.6308, -1.4812] }
 
   - id: lights
     title: Home Assistant lights
