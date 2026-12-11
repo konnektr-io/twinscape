@@ -67,7 +67,7 @@ export function Viewport() {
           e.setFilter({ storeys: s.storeys ? new Set(s.storeys) : null, hiddenTypes: new Set(s.hiddenTypes),
             hiddenKeys: new Set(s.hiddenKeys.map((k) => k.split(":").slice(1).join(":"))) });
         if (s.section !== prev.section) e.setSection(s.section);
-        if (s.align !== prev.align) e.setAlign(s.align);
+        if (s.alignByLayer !== prev.alignByLayer) e.setAlign(s.alignByLayer);
         if (s.lightOffsets !== prev.lightOffsets) e.setLightOffsets(s.lightOffsets);
         if (s.scene !== prev.scene && s.scene && prev.scene)
           for (const l of s.scene.layers) {

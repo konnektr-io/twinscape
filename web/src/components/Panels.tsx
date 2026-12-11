@@ -87,6 +87,8 @@ function LayerDetail({ layer }: { layer: LayerDef }) {
       cur[i] = v;
       L.transform[k] = cur;
     });
+  const isSplat = layer.kind === "splat";
+  const splatVisible = useStore.getState().visible[layer.id] !== false;
   const rebuild = async () => {
     try {
       const r = await api.triggerBuild(sceneId, st?.buildLayer ?? layer.id);
@@ -122,6 +124,7 @@ function LayerDetail({ layer }: { layer: LayerDef }) {
           ))}
         </div>
       )}
+      {isSplat && splatVisible && <AlignControls layer={layer} />}
       {(layer.build || st?.buildLayer !== layer.id) && st?.state !== "static" && (
         <Btn onClick={rebuild} title="Run this layer's pipeline as a cluster job"><Hammer size={12} /> rebuild {st?.buildLayer !== layer.id ? `(${st?.buildLayer})` : ""}</Btn>
       )}
@@ -131,17 +134,14 @@ function LayerDetail({ layer }: { layer: LayerDef }) {
 
 // ----------------------------------------------------------------------------- Align (manual splat alignment)
 
-const ALIGN_ANCHOR = { x: -1.02, z: 0.34 }; // HE200B column, site frame
-
-/** Compose the user's live delta with the baked register into one register
- * block the pipeline can re-bake. */
-function composedRegister(scene: any, a: SplatAlign): any {
-  const layer = scene.layers.find((l: any) => l.kind === "splat");
-  const reg = (layer?.build?.options?.register ?? {}) as any;
+/** Compose the user's live delta with this layer's baked register into one
+ * register block the pipeline can re-bake server-side. */
+function composedRegister(layer: LayerDef, a: SplatAlign): any {
+  const reg = (layer.build?.options?.register ?? {}) as any;
   const sx0 = Number(reg.scaleX ?? reg.scale ?? 1), sz0 = Number(reg.scaleZ ?? reg.scale ?? 1);
   const yaw0 = Number(reg.yawDeg ?? 0);
   const [dx0, dz0] = (reg.translation ?? [0, 0]) as [number, number];
-  const anchor = (reg.anchor ?? [ALIGN_ANCHOR.x, ALIGN_ANCHOR.z]) as [number, number];
+  const anchor = (reg.anchor ?? [-1.02, 0.34]) as [number, number];
   const A = (sx: number, sz: number, yawDeg: number) => {
     const r = (yawDeg * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r);
     return [[c * sx, -s * sz], [s * sx, c * sz]] as const;
@@ -163,23 +163,28 @@ function composedRegister(scene: any, a: SplatAlign): any {
            translation: [+d[0].toFixed(4), +d[1].toFixed(4)] };
 }
 
-/** Manual splat alignment: live delta on top of the baked registration. */
-export function AlignPanel({ compact }: { compact?: boolean }) {
-  const scene = useStore((s) => s.scene);
-  const align = useStore((s) => s.align);
+const DEFAULT_ALIGN: SplatAlign = { translation: [0, 0, 0], yawDeg: 0, scaleX: 1, scaleZ: 1 };
+
+/** Per-splat-layer manual alignment controls, shown inside the layer's
+ * expandable detail (only while that splat is visible). Live delta on top of
+ * the baked registration; "copy register JSON" hands the composed block back
+ * for server-side re-baking. */
+export function AlignControls({ layer }: { layer: LayerDef }) {
+  const alignAll = useStore((s) => s.alignByLayer);
   const [copied, setCopied] = useState(false);
-  if (!scene) return null;
-  const splat = scene.layers.find((l) => l.kind === "splat");
-  if (!splat) return null;
+  const align = alignAll[layer.id] ?? DEFAULT_ALIGN;
   const set = (patch: Partial<SplatAlign>) =>
-    useStore.getState().set({ align: { ...useStore.getState().align, ...patch } });
+    useStore.getState().set({ alignByLayer: { ...useStore.getState().alignByLayer, [layer.id]: { ...align, ...patch } } });
   const setT = (i: number, v: number) => {
-    const tr = [...useStore.getState().align.translation] as Vec3;
+    const tr = [...align.translation] as Vec3;
     tr[i] = v;
     set({ translation: tr });
   };
-  const reset = () => useStore.getState().set({ align: { translation: [0, 0, 0], yawDeg: 0, scaleX: 1, scaleZ: 1 } });
-  const composed = composedRegister(scene, align);
+  const reset = () => {
+    const rest = { ...useStore.getState().alignByLayer }; delete rest[layer.id];
+    useStore.getState().set({ alignByLayer: rest });
+  };
+  const composed = composedRegister(layer, align);
   const dirty = align.translation.some((v) => v !== 0) || align.yawDeg !== 0 || align.scaleX !== 1 || align.scaleZ !== 1;
   const slider = (label: string, value: number, min: number, max: number, step: number, fmt: (v: number) => string,
                   onChange: (v: number) => void, testid: string) => (
@@ -190,29 +195,28 @@ export function AlignPanel({ compact }: { compact?: boolean }) {
       <span className="w-14 text-right tabular-nums text-slate-300">{fmt(value)}</span>
     </div>
   );
-  const body = (
-    <div className="space-y-1.5 text-[11px] text-slate-400" data-testid="align-panel">
-      <p className="text-slate-500">Live tweak on top of the baked registration (about the column anchor). Dial it in, then copy the register JSON — a few % can be folded in on the server.</p>
-      {slider("move x (m)", align.translation[0], -3, 3, 0.05, (v) => v.toFixed(2), (v) => setT(0, v), "align-x")}
-      {slider("move z (m)", align.translation[2], -3, 3, 0.05, (v) => v.toFixed(2), (v) => setT(2, v), "align-z")}
-      {slider("height y (m)", align.translation[1], -1, 1, 0.05, (v) => v.toFixed(2), (v) => setT(1, v), "align-y")}
-      {slider("yaw (°)", align.yawDeg, -15, 15, 0.25, (v) => `${v > 0 ? "+" : ""}${v.toFixed(2)}`, (v) => set({ yawDeg: v }), "align-yaw")}
-      {slider("scale x", align.scaleX, 0.85, 1.18, 0.005, (v) => v.toFixed(3), (v) => set({ scaleX: v }), "align-sx")}
-      {slider("scale z", align.scaleZ, 0.85, 1.18, 0.005, (v) => v.toFixed(3), (v) => set({ scaleZ: v }), "align-sz")}
+  return (
+    <div className="space-y-1.5 border-t border-slate-800 pt-2 text-[11px] text-slate-400" data-testid={`align-${layer.id}`}>
+      <div className="text-slate-500">align this splat (live, about the column anchor) — dial to ~95%, then copy the JSON back</div>
+      {slider("move x (m)", align.translation[0], -5, 5, 0.05, (v) => v.toFixed(2), (v) => setT(0, v), `align-${layer.id}-x`)}
+      {slider("move z (m)", align.translation[2], -5, 5, 0.05, (v) => v.toFixed(2), (v) => setT(2, v), `align-${layer.id}-z`)}
+      {slider("height y (m)", align.translation[1], -1.5, 1.5, 0.05, (v) => v.toFixed(2), (v) => setT(1, v), `align-${layer.id}-y`)}
+      {slider("yaw (°)", align.yawDeg, -25, 25, 0.25, (v) => `${v > 0 ? "+" : ""}${v.toFixed(2)}`, (v) => set({ yawDeg: v }), `align-${layer.id}-yaw`)}
+      {slider("scale x", align.scaleX, 0.7, 1.6, 0.005, (v) => v.toFixed(3), (v) => set({ scaleX: v }), `align-${layer.id}-sx`)}
+      {slider("scale z", align.scaleZ, 0.7, 1.6, 0.005, (v) => v.toFixed(3), (v) => set({ scaleZ: v }), `align-${layer.id}-sz`)}
       <div className="flex flex-wrap gap-1 pt-0.5">
-        <Btn onClick={reset} disabled={!dirty} testid="align-reset"><RefreshCw size={12} /> reset</Btn>
+        <Btn onClick={reset} disabled={!dirty} testid={`align-${layer.id}-reset`}><RefreshCw size={12} /> reset</Btn>
         <Btn onClick={() => {
             const txt = JSON.stringify(composed);
             if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => setCopied(true)).catch(() => setCopied(false));
             setCopied(true);
-          }} testid="align-copy" title="Composed register block to hand back">
+          }} testid={`align-${layer.id}-copy`} title="Composed register block to hand back">
           <Move3d size={12} /> {copied ? "copied ✓" : "copy register JSON"}
         </Btn>
       </div>
-      <pre className="max-h-28 overflow-auto rounded bg-black/50 p-1.5 text-[10px] leading-snug text-slate-300" data-testid="align-composed">{JSON.stringify(composed, null, 1)}</pre>
+      <pre className="max-h-28 overflow-auto rounded bg-black/50 p-1.5 text-[10px] leading-snug text-slate-300" data-testid={`align-${layer.id}-composed`}>{JSON.stringify(composed, null, 1)}</pre>
     </div>
   );
-  return compact ? body : <Section title="Align splat">{body}</Section>;
 }
 
 // ----------------------------------------------------------------------------- Storeys
@@ -461,9 +465,9 @@ export function LightRow({ entity, state, room }: { entity: string; state?: { st
         {room && <span className="truncate text-[10px] text-slate-500">{room}</span>}
         {on && state?.attributes?.brightness != null && <span className="text-[10px] tabular-nums text-amber-300/80">{Math.round(brightness01(state as any) * 100)}%</span>}
         {!state && <span className="text-[10px] text-rose-400">?</span>}
-      </button>
-      <button type="button" className="w-full px-2 pb-1 text-left text-[10px] text-slate-500 hover:text-slate-300" onClick={() => setOpen(!open)} data-testid={`light-nudge-toggle-${entity}`}>
-        {open ? "▾" : "▸"} nudge position{dirty ? ` (${off.map((v) => v.toFixed(2)).join(", ")})` : ""}
+        <span role="button" title="nudge position" data-testid={`light-nudge-toggle-${entity}`}
+          onClick={(e) => { e.stopPropagation(); setOpen(!open); }}
+          className="shrink-0 rounded px-1 text-slate-500 hover:text-slate-200">{open ? "▾" : "▸"}</span>
       </button>
       {open && (
         <div className="space-y-1 px-2 pb-2 text-[11px] text-slate-400" data-testid={`light-nudge-${entity}`}>

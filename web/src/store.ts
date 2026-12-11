@@ -25,8 +25,8 @@ interface State {
   hiddenTypes: string[];
   /** individually hidden elements: "layerId:key" (store-owned; survives reloads via the engine filter) */
   hiddenKeys: string[];
-  /** manual splat alignment delta (live runtime tweak on top of the baked registration) */
-  align: SplatAlign;
+  /** manual splat alignment delta per splat layer id (live runtime tweak on top of the baked registration) */
+  alignByLayer: Record<string, SplatAlign>;
   /** per-entity light position offsets in SITE frame (live; saved via patchScene on "pin") */
   lightOffsets: Record<string, Vec3>;
   frame: FrameStats | null;
@@ -58,7 +58,7 @@ export const useStore = create<State>((set, get) => ({
   section: null,
   hiddenTypes: [],
   hiddenKeys: [],
-  align: { translation: [0, 0, 0], yawDeg: 0, scaleX: 1, scaleZ: 1 },
+  alignByLayer: {},
   lightOffsets: {},
   frame: null,
   errors: [],
@@ -70,7 +70,7 @@ export const useStore = create<State>((set, get) => ({
     set({ scene, sceneId: scene.id, viewId, view, visible, sceneDirty: false,
       night: view.lighting === "night" || (view.lighting === "auto" && isDark()),
       section: initialSection(scene, view), hiddenKeys: [],
-      align: { translation: [0, 0, 0], yawDeg: 0, scaleX: 1, scaleZ: 1 }, lightOffsets: {} });
+      alignByLayer: {}, lightOffsets: {} });
   },
   patchScene(fn) {
     const s = structuredClone(get().scene);

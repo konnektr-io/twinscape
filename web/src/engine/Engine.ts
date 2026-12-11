@@ -137,7 +137,8 @@ export class Engine {
         layer.applyFilter?.(this.filter);
         this.applyClipToNew(layer);
         layer.onHaStates?.(this.haStates, this.night);
-        if (this.filter.align && layer.def.kind === "splat") layer.applyAlign?.(this.filter.align, this.alignAnchor);
+        const _al = this.filter.align?.[layer.def.id] ?? this.filter.align?.__default__;
+        if (_al && layer.def.kind === "splat") layer.applyAlign?.(_al, this.alignAnchor);
         if (this.filter.lightOffsets) layer.applyLightOffsets?.(this.filter.lightOffsets);
         return layer;
       } catch (e) {
@@ -235,9 +236,12 @@ export class Engine {
 
   /** Manual alignment delta for splat layers, applied about `anchor` (site frame). */
   private alignAnchor = new THREE.Vector3(-1.02, 0, 0.34);
-  setAlign(a: import("../types").SplatAlign): void {
+  setAlign(a: Record<string, import("../types").SplatAlign>): void {
     this.filter = { ...this.filter, align: a };
-    for (const l of this.layers.values()) l.applyAlign?.(a, this.alignAnchor);
+    for (const l of this.layers.values()) {
+      const one = a[l.def.id] ?? a.__default__;
+      if (one) l.applyAlign?.(one, this.alignAnchor);
+    }
     this.requestRender();
   }
 
