@@ -111,7 +111,7 @@ function LayerDetail({ layer }: { layer: LayerDef }) {
         {st?.source && <><span>source</span><span className="truncate text-slate-200" title={st.source}>{st.source}</span></>}
       </div>
       {rt?.error && <div className="rounded bg-rose-950/50 p-1.5 text-rose-300">{rt.error}</div>}
-      {layer.kind !== "ha-lights" && (
+      {layer.kind !== "ha-lights" && layer.kind !== "splat" && (
         <div className="space-y-1">
           {(["translation", "rotation", "scale"] as const).map((k) => (
             <div key={k} className="flex items-center gap-1">
@@ -137,32 +137,43 @@ function LayerDetail({ layer }: { layer: LayerDef }) {
 /** Compose the user's live delta with this layer's baked register into one
  * register block the pipeline can re-bake server-side. */
 function composedRegister(layer: LayerDef, a: SplatAlign): any {
+  // EXACT composition (no decomposition): At = Au . Ab with
+  //   Ab = R_b . diag(sxb, szb)   (baked register, bake convention:
+  //        XZ [[c,-s],[s,c]] -- i.e. three.js rotationY(-yaw))
+  //   Au = three.js rotationY(au) . diag(au_sx, au_sz)
+  //        = [[c.au_sx, s.au_sz], [-s.au_sx, c.au_sz]] in XZ (x,z) basis
+  // Emitted as a full 2x2 ("matrix": [[m00,m01],[m10,m11]] mapping (x,z))
+  // so the offline bake applies it verbatim -- shear included, no polar
+  // approximation. (v0.1.10-12 decomposed this and flipped the yaw sign:
+  // the baked splat rotated ~2x the wrong way. Exact matrix now.)
   const reg = (layer.build?.options?.register ?? {}) as any;
-  const sx0 = Number(reg.scaleX ?? reg.scale ?? 1), sz0 = Number(reg.scaleZ ?? reg.scale ?? 1);
-  const sy0 = Number(reg.scaleY ?? 1);
-  const yaw0 = Number(reg.yawDeg ?? 0);
+  const sxb = Number(reg.scaleX ?? reg.scale ?? 1), szb = Number(reg.scaleZ ?? reg.scale ?? 1);
   const [dx0, dz0] = (reg.translation ?? [0, 0]) as [number, number];
   const anchor = (reg.anchor ?? [-1.02, 0.34]) as [number, number];
-  const A = (sx: number, sz: number, yawDeg: number) => {
-    const r = (yawDeg * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r);
-    return [[c * sx, -s * sz], [s * sx, c * sz]] as const;
-  };
-  const mul = (M: readonly (readonly number[])[], N: readonly (readonly number[])[]) =>
-    [[M[0][0] * N[0][0] + M[0][1] * N[1][0], M[0][0] * N[0][1] + M[0][1] * N[1][1]],
-     [M[1][0] * N[0][0] + M[1][1] * N[1][0], M[1][0] * N[0][1] + M[1][1] * N[1][1]]] as const;
-  const Au = A(a.scaleX, a.scaleZ, a.yawDeg ?? 0);
-  const Ab = A(sx0, sz0, yaw0);
-  const At = mul(Au, Ab);
-  const yawDeg = (Math.atan2(At[1][0], At[0][0]) * 180) / Math.PI;
-  const sx = Math.hypot(At[0][0], At[1][0]);
-  const sz = Math.hypot(At[0][1], At[1][1]);
+  let Ab: readonly (readonly number[])[];
+  if (Array.isArray(reg.matrix)) {
+    Ab = reg.matrix.map((r: number[]) => [Number(r[0]), Number(r[1])] as const);
+  } else {
+    const yaw0 = Number(reg.yawDeg ?? 0), r0 = (yaw0 * Math.PI) / 180, c0 = Math.cos(r0), s0 = Math.sin(r0);
+    Ab = [[c0 * sxb, -s0 * szb], [s0 * sxb, c0 * szb]] as const;
+  }
+  const syb = Number(reg.scaleY ?? 1);
+  const sau = (a.yawDeg * Math.PI) / 180, cau = Math.cos(sau), sau_s = Math.sin(sau);
+  const Au = [[cau * a.scaleX, sau_s * a.scaleZ], [-sau_s * a.scaleX, cau * a.scaleZ]] as const;
+  const At = [
+    [Au[0][0] * Ab[0][0] + Au[0][1] * Ab[1][0], Au[0][0] * Ab[0][1] + Au[0][1] * Ab[1][1]],
+    [Au[1][0] * Ab[0][0] + Au[1][1] * Ab[1][0], Au[1][0] * Ab[0][1] + Au[1][1] * Ab[1][1]],
+  ] as const;
   const d = [
     Au[0][0] * dx0 + Au[0][1] * dz0 + a.translation[0],
     Au[1][0] * dx0 + Au[1][1] * dz0 + a.translation[2],
   ];
-  const sy = +((a.scaleY ?? 1) * sy0).toFixed(4);
-  const out: any = { anchor, scaleX: +sx.toFixed(4), scaleZ: +sz.toFixed(4), yawDeg: +yawDeg.toFixed(2),
-           translation: [+d[0].toFixed(4), +d[1].toFixed(4)] };
+  const sy = +((a.scaleY ?? 1) * syb).toFixed(4);
+  const out: any = {
+    anchor,
+    matrix: At.map((row) => row.map((v) => +v.toFixed(4))),
+    translation: [+d[0].toFixed(4), +d[1].toFixed(4)],
+  };
   if (sy !== 1) out.scaleY = sy;
   if (a.translation[1]) out.translationY = +a.translation[1].toFixed(4);
   return out;

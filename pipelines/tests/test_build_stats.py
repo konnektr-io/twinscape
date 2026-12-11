@@ -231,3 +231,18 @@ def test_affine_bake_scaleY(tmp_path):
     v0 = row.unpack_from(body, 0)
     assert abs(v0[1] - ((-2.85 + 3.85) * 1.3 - 3.85 + 0.2)) < 1e-5
     assert v0[0] == 0.0 and v0[2] == 1.0 and v0[3] == 0.5
+
+
+def test_affine_bake_matrix(tmp_path):
+    """An explicit matrix register bakes verbatim (shear included)."""
+    import struct as st
+    from twinscape_pipelines.build import _apply_affine_ply
+    reg = {"anchor": [0.0, 0.0], "matrix": [[1.1, 0.4], [-0.2, 0.9]], "translation": [0.5, -0.3]}
+    hdr = "ply\nformat binary_little_endian 1.0\nelement vertex 1\nproperty float x\nproperty float y\nproperty float z\nproperty float opacity\nend_header\n"
+    row = st.Struct("<ffff")
+    src = tmp_path / "in.ply"; dst = tmp_path / "out.ply"
+    src.write_bytes(hdr.encode() + row.pack(1.0, 0.0, 2.0, 0.5))
+    _apply_affine_ply(src, dst, reg)
+    v0 = row.unpack_from(dst.read_bytes()[len(hdr.encode()):], 0)
+    assert abs(v0[0] - (1.1 * 1.0 + 0.4 * 2.0 + 0.5)) < 1e-5
+    assert abs(v0[2] - (-0.2 * 1.0 + 0.9 * 2.0 - 0.3)) < 1e-5
