@@ -196,7 +196,15 @@ def _register_steps(reg: dict) -> list[str]:
 
 
 def _affine_matrix(reg: dict) -> tuple[tuple[float, float], tuple[float, float]]:
-    """2x2 XZ matrix A = R(yaw) * diag(scaleX, scaleZ) for a register block."""
+    """2x2 XZ matrix for a register block.
+
+    ``matrix`` (explicit [[m00,m01],[m10,m11]]) wins verbatim -- the align
+    panel emits the exact composed matrix (shear included). Otherwise
+    A = R(yaw) * diag(scaleX, scaleZ), bake convention XZ [[c,-s],[s,c]]
+    (which is three.js rotationY(-yaw))."""
+    m = reg.get("matrix")
+    if m:
+        return ((float(m[0][0]), float(m[0][1])), (float(m[1][0]), float(m[1][1])))
     sx = float(reg.get("scaleX", reg.get("scale", 1.0)))
     sz = float(reg.get("scaleZ", reg.get("scale", 1.0)))
     yaw = float(reg.get("yawDeg", 0.0))
@@ -251,7 +259,9 @@ def recipe_splat(steps: Steps, src: Path, work: Path, opts: dict) -> dict[str, P
     _sx = float(reg.get("scaleX", reg.get("scale", 1.0)))
     _sz = float(reg.get("scaleZ", reg.get("scale", 1.0)))
     _sy = float(reg.get("scaleY", 1.0))
-    anisotropic = _sx != _sz or _sy != 1.0 or float(reg.get("translationY", 0.0)) != 0.0
+    _has_matrix = bool(reg.get("matrix"))
+    anisotropic = (_sx != _sz or _has_matrix or _sy != 1.0
+                   or float(reg.get("translationY", 0.0)) != 0.0)
     if anisotropic:
         # two stages: actions -> intermediate PLY (Y-up), affine bake, -> SPZ
         staged = work / "staged.ply"
