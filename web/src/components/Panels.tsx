@@ -242,11 +242,13 @@ export function InspectorPanel() {
   const idx = useIndex();
   const scene = useStore((s) => s.scene)!;
   const haStates = useStore((s) => s.haStates);
+  // Hooks must run before the early return, or the panel crashes (#310) when
+  // the first object is selected in a fresh session.
+  const hiddenKeys = useStore((s) => s.hiddenKeys);
   if (!sel) return <Section title="Inspector"><p className="text-xs text-slate-500">Click something in the model.</p></Section>;
   const el = sel.kind === "ifc" ? idx?.elements[sel.key] : undefined;
   const space = sel.kind === "ifc" && !el ? idx?.spaces.find((s) => s.guid === sel.key) : undefined;
   const binding = scene.bindings?.lights?.find((b) => b.entity === sel.key || b.fixture === sel.key);
-  const hiddenKeys = useStore((s) => s.hiddenKeys);
   const hideId = `${sel.layerId}:${sel.key}`;
   const isHidden = hiddenKeys.includes(hideId);
   const toggleHide = () => {
