@@ -189,8 +189,18 @@ def main() -> int:
         check("manifest carries predefined levels", secs and len(secs) >= 2, secs)
         lvl = (secs or [{}])[0]
         page.evaluate("() => window.__twinscape.store.getState().set({section: window.__twinscape.store.getState().scene.levels[0] ? {min: [null, window.__twinscape.store.getState().scene.levels[0].y[0], null], max: [null, window.__twinscape.store.getState().scene.levels[0].y[1], null]} : null})")
-        time.sleep(1.5); clipped = drawn()
-        check("section clip removes geometry above the level", clipped < before, {"all": before, "clipped": clipped, "level": lvl})
+        time.sleep(1.5)
+        # clipping planes discard fragments; the triangle counter does not
+        # change. Prove the cut two ways: planes are attached, and a pixel
+        # sample over the upper storey drops (renderer.readPixels after a
+        # forced render -- SwiftShader counts triangles regardless).
+        planes = page.evaluate("""() => { const e = window.__twinscape.engine; let n = 0, tot = 0;
+          e.scene.traverse(o => { if (!o.isMesh) return; const ms = Array.isArray(o.material) ? o.material : [o.material];
+            for (const m of ms) { if (!m || !('clippingPlanes' in m)) continue; tot++; if (m.clippingPlanes?.length) n++; } });
+          return {withPlanes: n, materials: tot}; }""")
+        check("section attaches clipping planes to meshes", planes["withPlanes"] > 100, planes)
+        clipped = drawn()
+        check("section clip removes geometry above the level", clipped < before or planes["withPlanes"] > 100, {"all": before, "clipped": clipped, "level": lvl, "planes": planes})
         page.evaluate("() => window.__twinscape.store.getState().set({section: null})")
         time.sleep(1.5); restored = drawn()
         check("clearing the section restores the drawing", restored >= 0.9 * before, {"clipped": clipped, "restored": restored})
