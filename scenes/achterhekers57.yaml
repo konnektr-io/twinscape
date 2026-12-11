@@ -137,14 +137,14 @@ bindings:
     - { entity: light.wc, fixture: "3zADCEUBn4Zgj8zRYLr$c5", confidence: suggested }
     - { entity: light.nodered_ac7f9c245192bd25, fixture: "3zADCEUBn4Zgj8zRYLr$fl", confidence: suggested }   # Inkom
     - { entity: light.woonkamer_plafond, fixture: "3zADCEUBn4Zgj8zRYLr$Wr", confidence: suggested }
-    # Arc floor lamp by the desk (NE side of Woonkamer, confirmed by Niko
-    # 2026-12-11). No IFC fixture (plug-in); position is layer-local = IFC
-    # world coords (viewer applies the house transform). Head located from
-    # the splat's desk cluster (warm lamp-head centroid, affine-registered):
-    # house/site [1.51,-1.17,2.31] (structural fit14; the desk cluster
-    # sits in the open-plan NE by the Woonkamer/Spender boundary, outside
-    # both closed polygons -- its exact corner is for Niko to confirm).
-    - { entity: light.woonkamer_vloerlamp, position: [-105.765, 1.63, 46.57], confidence: suggested }
+    # Arc floor lamp by the desk, against wall 16l3TrGqz7a9TiYrpkTxKp
+    # (Basic Wall ARC_222 masonry; diagonal wall in the SW of the Woonkamer,
+    # site centre x[-2.88,-1.28] z[-5.42,-3.64]). Head 0.45 m off the room-side
+    # face (offset toward the column), ~1.63 m above the GF floor.
+    # NO IFC fixture (plug-in); position is layer-local = IFC world coords.
+    # NOTE: do NOT use the splat desk cluster for this -- it maps into the
+    # Spender/berging. The desk cluster in the capture is a different object.
+    - { entity: light.woonkamer_vloerlamp, position: [-109.215, 1.63, 40.27], confidence: suggested }
     - { entity: light.eetkamer_plafond, fixture: "3zADCEUBn4Zgj8zRYLr$X1", confidence: suggested }
     # Keuken Wand = 4 wall sconces on one relay (photo-confirmed 2026-12-11;
     # not dimmable). No IFC fixture: the old E5 ceiling point was wrong.

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { HaState, IfcIndex, LayerDef, LayerRuntime, SceneDef, SectionBox, Selection } from "../../types";
+import type { HaState, IfcIndex, LayerDef, LayerRuntime, SceneDef, SectionBox, Selection, SplatAlign, Vec3 } from "../../types";
 
 /** Everything a layer plugin may touch. Plugins never reach into React. */
 export interface LayerContext {
@@ -28,6 +28,10 @@ export interface Filter {
   isolate: Set<string> | null;
   /** world-space clip box (site frame); null/missing side = unbounded */
   section?: SectionBox | null;
+  /** manual splat alignment delta (splat layers only) */
+  align?: SplatAlign;
+  /** per-entity light offset in site frame (ha-lights layer) */
+  lightOffsets?: Record<string, Vec3>;
 }
 
 export interface LoadedLayer {
@@ -38,6 +42,10 @@ export interface LoadedLayer {
   /** Re-apply manifest transform (live editing). */
   setTransform(def: LayerDef): void;
   applyFilter?(f: Filter): void;
+  /** Live manual-alignment delta for splat layers (applied about `anchor`). */
+  applyAlign?(a: SplatAlign, anchor: THREE.Vector3): void;
+  /** Live light position offsets (site frame) for the ha-lights layer. */
+  applyLightOffsets?(offsets: Record<string, Vec3>): void;
   /** Map a picked object to a selection, or null if the hit is not meaningful. */
   identify?(obj: THREE.Object3D, point: THREE.Vector3): Selection | null;
   /** Live data (HA) for layers that render it. */

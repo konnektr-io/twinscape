@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { FrameStats } from "./engine/Engine";
-import type { HaOrganisation, HaState, LayerRuntime, LayerStatus, SceneDef, SectionBox, Selection, ViewDef } from "./types";
+import type { HaOrganisation, HaState, LayerRuntime, LayerStatus, SceneDef, SectionBox, Selection, SplatAlign, Vec3, ViewDef } from "./types";
 
 export const ALL_PANELS = ["layers", "inspector", "lights", "pipelines", "debug", "storeys", "section", "scene"];
 
@@ -25,6 +25,10 @@ interface State {
   hiddenTypes: string[];
   /** individually hidden elements: "layerId:key" (store-owned; survives reloads via the engine filter) */
   hiddenKeys: string[];
+  /** manual splat alignment delta (live runtime tweak on top of the baked registration) */
+  align: SplatAlign;
+  /** per-entity light position offsets in SITE frame (live; saved via patchScene on "pin") */
+  lightOffsets: Record<string, Vec3>;
   frame: FrameStats | null;
   errors: string[];
   setScene(scene: SceneDef, viewId: string): void;
@@ -54,6 +58,8 @@ export const useStore = create<State>((set, get) => ({
   section: null,
   hiddenTypes: [],
   hiddenKeys: [],
+  align: { translation: [0, 0, 0], yawDeg: 0, scaleX: 1, scaleZ: 1 },
+  lightOffsets: {},
   frame: null,
   errors: [],
   setScene(scene, viewId) {
@@ -63,7 +69,8 @@ export const useStore = create<State>((set, get) => ({
     for (const l of scene.layers) visible[l.id] = only ? only.has(l.id) : l.visible !== false;
     set({ scene, sceneId: scene.id, viewId, view, visible, sceneDirty: false,
       night: view.lighting === "night" || (view.lighting === "auto" && isDark()),
-      section: initialSection(scene, view), hiddenKeys: [] });
+      section: initialSection(scene, view), hiddenKeys: [],
+      align: { translation: [0, 0, 0], yawDeg: 0, scaleX: 1, scaleZ: 1 }, lightOffsets: {} });
   },
   patchScene(fn) {
     const s = structuredClone(get().scene);
