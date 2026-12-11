@@ -96,20 +96,17 @@ layers:
     # The counter was measured to corroborate it (worktop 0.886-0.913 m above
     # the slab in the IFC; 0.80-0.90 m above the capture's own floor), so the
     # +1.15 m lift is consistent within the capture's ~10 cm noise.
-    # REGISTERED (2026-12-11, correction of the 2026-12-10 fit): the earlier
-    # wall-distance similarity (0.97/+5deg) scored well on walls but moved the
-    # capture's column density peak ~1.5 m AWAY from the IFC column HE200B
-    # (22sLyiBRfB5w06DE38pbH_) at (-1.02, 0.34) -- the user saw the column
-    # regress from ~15 cm off to >1 m off. Re-fit with the peak pinned to the
-    # column (peakdist=0) and scale/yaw chosen to minimise far/back-wall
-    # distance: scale 0.89, yaw -8.5 deg, translation (-1.028, -1.340).
-    # Built-cloud verification (single recipe invocation, SPZ round-trip):
-    # points within 0.35 m of the column 430 -> 12,624; mean wall distance
-    # 0.399 -> 0.311 m (far subset 0.504 -> 0.373). The unconstrained optimum
-    # (scale 0.78-0.85, yaw -8..-13deg) scores marginally better on walls but
-    # leaves the column peak 0.8 m off, so it was rejected: the column is the
-    # one landmark that must not move. Only the vertical lift remains a
-    # runtime transform.
+    # REGISTERED (2026-12-11, second correction): the v0.1.5 wall-only fit
+    # (0.97/+5deg) moved the column peak ~1.5 m off; the v0.1.6 peak-pinned
+    # uniform fit (0.89/-8.5deg) fixed the column but the user still saw
+    # rotation/scale error on furniture (sofa/table/island). The capture is
+    # anisotropic (the old bim-viewer needed scaleY 0.685 on the raw cloud),
+    # so the final fit is affine: A = R(-7deg)*diag(0.84, 0.94) about the
+    # HE200B column at (-1.02, 0.34), peak pinned exactly, d (-0.957,-1.455).
+    # Built-cloud verification: 12,616 pts within 0.35 m of the column;
+    # wall 0.399 -> 0.293 m, far subset 0.504 -> 0.351 m. splat-transform's
+    # -s is uniform-only, so the recipe bakes centres via _apply_affine_ply.
+    # Only the vertical lift remains a runtime transform.
     transform: { translation: [0, 1.15, 0] }
     build:
       recipe: splat
@@ -117,7 +114,7 @@ layers:
       options:
         actions: ["-r", "90,0,0", "-B", "-21,-6,-12,12,6,23"]
         # horizontal registration, relative to the column anchor (see above)
-        register: { anchor: [-1.02, 0.34], scale: 0.89, yawDeg: -8.5, translation: [-1.028, -1.34] }
+        register: { anchor: [-1.02, 0.34], scaleX: 0.84, scaleZ: 0.94, yawDeg: -7.0, translation: [-0.957, -1.455] }
 
   - id: lights
     title: Home Assistant lights
@@ -134,11 +131,13 @@ bindings:
     - { entity: light.wc, fixture: "3zADCEUBn4Zgj8zRYLr$c5", confidence: suggested }
     - { entity: light.nodered_ac7f9c245192bd25, fixture: "3zADCEUBn4Zgj8zRYLr$fl", confidence: suggested }   # Inkom
     - { entity: light.woonkamer_plafond, fixture: "3zADCEUBn4Zgj8zRYLr$Wr", confidence: suggested }
-    # Arc floor lamp by the desk (NE corner of Woonkamer, confirmed by Niko
+    # Arc floor lamp by the desk (NE side of Woonkamer, confirmed by Niko
     # 2026-12-11). No IFC fixture (plug-in); position is layer-local = IFC
-    # world coords (viewer applies the house transform). House/site head
-    # [1.98,-1.10,0.86] (1.7 m above floor); base house approx [2.88,-2.80,1.31].
-    - { entity: light.woonkamer_vloerlamp, position: [-105.295, 1.70, 45.12], confidence: suggested }
+    # world coords (viewer applies the house transform). Head located from
+    # the splat's desk cluster (warm lamp-head centroid, affine-registered):
+    # house/site [1.12,-1.17,2.50]. NOTE: the earlier box-corner guess landed
+    # in the Spender (the Woonkamer box overlaps it) -- do not revert to it.
+    - { entity: light.woonkamer_vloerlamp, position: [-106.155, 1.63, 46.76], confidence: suggested }
     - { entity: light.eetkamer_plafond, fixture: "3zADCEUBn4Zgj8zRYLr$X1", confidence: suggested }
     # Keuken Wand = 4 wall sconces on one relay (photo-confirmed 2026-12-11;
     # not dimmable). No IFC fixture: the old E5 ceiling point was wrong.

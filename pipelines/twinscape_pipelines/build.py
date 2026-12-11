@@ -195,18 +195,73 @@ def _register_steps(reg: dict) -> list[str]:
     return steps
 
 
+def _affine_matrix(reg: dict) -> tuple[tuple[float, float], tuple[float, float]]:
+    """2x2 XZ matrix A = R(yaw) * diag(scaleX, scaleZ) for a register block."""
+    sx = float(reg.get("scaleX", reg.get("scale", 1.0)))
+    sz = float(reg.get("scaleZ", reg.get("scale", 1.0)))
+    yaw = float(reg.get("yawDeg", 0.0))
+    th = math.radians(yaw)
+    c, sn = math.cos(th), math.sin(th)
+    return ((c * sx, -sn * sz), (sn * sx, c * sz))
+
+
+def _apply_affine_ply(src: Path, dst: Path, reg: dict) -> None:
+    """Bake an anisotropic horizontal registration into a PLY cloud.
+
+    splat-transform's -s is uniform-only, so R*diag(sx,sz) with sx != sz
+    cannot be expressed as -s/-r/-t actions. This rewrites gaussian centres
+    directly: p' = A(p-a)+a+d in the post-action (Y-up) frame, where A is
+    R(yaw)*diag(scaleX,scaleZ) in XZ. Only centres move; scales/rotations/
+    colours are untouched (a ~5-10% anisotropy makes the covariance error
+    second-order, and the centres are what the fits score).
+    """
+    (a00, a01), (a10, a11) = _affine_matrix(reg)
+    anchor = reg.get("anchor", [COL_X, COL_Z])
+    delta = reg.get("translation", [0.0, 0.0])
+    ax, az = float(anchor[0]), float(anchor[1])
+    dx, dz = float(delta[0]), float(delta[1])
+    data = src.read_bytes()
+    hdr_end = data.index(b"end_header\n") + len(b"end_header\n")
+    header = data[:hdr_end].decode()
+    props = [ln.split()[-1] for ln in header.splitlines() if ln.startswith("property")]
+    n = int([ln for ln in header.splitlines() if ln.startswith("element vertex")][0].rsplit(" ", 1)[-1])
+    import struct as _struct
+    row = _struct.Struct("<" + "f" * len(props))
+    ix, iz = props.index("x"), props.index("z")
+    body = bytearray(data[hdr_end:hdr_end + row.size * n])
+    for i in range(n):
+        vals = list(row.unpack_from(body, i * row.size))
+        x, z = vals[ix] - ax, vals[iz] - az
+        vals[ix] = a00 * x + a01 * z + ax + dx
+        vals[iz] = a10 * x + a11 * z + az + dz
+        row.pack_into(body, i * row.size, *vals)
+    dst.write_bytes(header.encode() + bytes(body))
+
+
 def recipe_splat(steps: Steps, src: Path, work: Path, opts: dict) -> dict[str, Path]:
     out = {"splat.spz": work / "splat.spz"}
-    cmd = [_bin("splat-transform"), "-w", "-q", str(src)]
-    # e.g. ["-r", "90,0,0"] to bring a Z-up capture into glTF's Y-up
-    cmd += [str(x) for x in opts.get("actions", [])]
-    # horizontal registration (scale/yaw/translation about an anchor), baked
-    # into the asset so the runtime transform stays a pure vertical lift.
-    reg = opts.get("register")
-    if reg:
-        cmd += _register_steps(reg)
-    cmd += ["--filter-nan", str(out["splat.spz"])]
-    steps.run("splat-transform -> .spz", cmd)
+    reg = opts.get("register") or {}
+    anisotropic = float(reg.get("scaleX", reg.get("scale", 1.0))) != float(reg.get("scaleZ", reg.get("scale", 1.0)))
+    if anisotropic:
+        # two stages: actions -> intermediate PLY (Y-up), affine bake, -> SPZ
+        staged = work / "staged.ply"
+        cmd = [_bin("splat-transform"), "-w", "-q", str(src)]
+        cmd += [str(x) for x in opts.get("actions", [])]
+        cmd += ["--filter-nan", str(staged)]
+        steps.run("splat-transform (actions) -> staged .ply", cmd)
+        baked = work / "registered.ply"
+        steps.run("affine registration bake (centres)", fn=lambda: _apply_affine_ply(staged, baked, reg))
+        steps.run("splat-transform -> .spz", [_bin("splat-transform"), "-w", "-q", str(baked), "--filter-nan", str(out["splat.spz"])])
+    else:
+        cmd = [_bin("splat-transform"), "-w", "-q", str(src)]
+        # e.g. ["-r", "90,0,0"] to bring a Z-up capture into glTF's Y-up
+        cmd += [str(x) for x in opts.get("actions", [])]
+        # horizontal registration (scale/yaw/translation about an anchor), baked
+        # into the asset so the runtime transform stays a pure vertical lift.
+        if reg:
+            cmd += _register_steps(reg)
+        cmd += ["--filter-nan", str(out["splat.spz"])]
+        steps.run("splat-transform -> .spz", cmd)
     stats = steps.run("splat stats", [_bin("splat-transform"), str(out["splat.spz"]), "--stats", "null"])
     steps.log[-1]["output"] = [ln for ln in stats.stdout.splitlines() if ln.startswith("| ")][:6]
     return out

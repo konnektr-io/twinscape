@@ -187,3 +187,30 @@ def test_register_steps_sign_convention():
 def test_register_steps_no_yaw_or_scale():
     from twinscape_pipelines.build import _register_steps
     assert _register_steps({"scale": 1.0, "yawDeg": 0.0, "translation": [1.0, 2.0]}) == ["-t", "-1,0,2"]
+
+
+def test_affine_matrix_and_bake(tmp_path):
+    """Anisotropic register: A = R(yaw)*diag(scaleX, scaleZ); centres move as
+    p' = A(p-a)+a+d, other columns untouched. splat-transform -s is uniform
+    only, so this bake (not CLI flags) carries the anisotropy."""
+    import struct as st
+    from twinscape_pipelines.build import _affine_matrix, _apply_affine_ply
+    reg = {"anchor": [-1.02, 0.34], "scaleX": 0.84, "scaleZ": 0.94, "yawDeg": -7.0, "translation": [-0.957, -1.455]}
+    (a00, a01), (a10, a11) = _affine_matrix(reg)
+    import math
+    th = math.radians(-7.0); c, sn = math.cos(th), math.sin(th)
+    assert abs(a00 - c * 0.84) < 1e-9 and abs(a01 - (-sn) * 0.94) < 1e-9
+    assert abs(a10 - sn * 0.84) < 1e-9 and abs(a11 - c * 0.94) < 1e-9
+    hdr = "ply\nformat binary_little_endian 1.0\nelement vertex 2\nproperty float x\nproperty float y\nproperty float z\nproperty float opacity\nend_header\n"
+    row = st.Struct("<ffff")
+    src = tmp_path / "in.ply"; dst = tmp_path / "out.ply"
+    src.write_bytes(hdr.encode() + row.pack(-0.1, -2.0, 2.0, 0.5) + row.pack(3.0, -1.0, 6.0, 0.25))
+    _apply_affine_ply(src, dst, reg)
+    body = dst.read_bytes()[len(hdr.encode()):]
+    v0 = row.unpack_from(body, 0); v1 = row.unpack_from(body, row.size)
+    # first point is the anchor peak (-0.1, 2.0): A*(p-a)+a+d with p-a=(0.92,1.66)
+    ex = a00 * 0.92 + a01 * 1.66 - 1.02 - 0.957
+    ez = a10 * 0.92 + a11 * 1.66 + 0.34 - 1.455
+    assert abs(v0[0] - ex) < 1e-5 and abs(v0[2] - ez) < 1e-5
+    assert v0[1] == -2.0 and v0[3] == 0.5  # untouched columns
+    assert v1[1] == -1.0 and v1[3] == 0.25
