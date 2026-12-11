@@ -32,7 +32,10 @@ class HomeAssistant:
         # HA area/floor organisation, refreshed at connect and hourly. The
         # browser only receives the SLICE for a scene's bound entities.
         self.areas: dict[str, dict] = {}          # area_id -> {name, floor_id}
-        self.entity_area: dict[str, str] = {}     # entity_id -> area_id
+        self.entity_area: dict[str, str] = {}     # entity_id -> area_id (entity, else device)
+        self.device_area: dict[str, str] = {}     # device_id -> area_id
+        self._entity_area_raw: dict[str, str] = {}
+        self._entity_device: dict[str, str] = {}
         self.floors: dict[str, dict] = {}         # floor_id -> {name}
         self._areas_task: asyncio.Task | None = None
         self.listeners: set[asyncio.Queue] = set()
@@ -67,6 +70,7 @@ class HomeAssistant:
                     await ws.send(json.dumps({"id": 3, "type": "config/area_registry/list"}))
                     await ws.send(json.dumps({"id": 4, "type": "config/entity_registry/list"}))
                     await ws.send(json.dumps({"id": 5, "type": "config/floor_registry/list"}))
+                    await ws.send(json.dumps({"id": 6, "type": "config/device_registry/list"}))
                     self.connected, self.last_error, backoff = True, None, 1
                     log.info("connected to Home Assistant")
                     async for raw in ws:
@@ -78,9 +82,19 @@ class HomeAssistant:
                                                          "floor_id": a.get("floor_id")}
                                             for a in (m.get("result") or []) if a.get("area_id")}
                         elif m.get("id") == 4 and m.get("type") == "result":
-                            self.entity_area = {e["entity_id"]: e["area_id"]
-                                                for e in (m.get("result") or [])
-                                                if e.get("entity_id") and e.get("area_id")}
+                            self._entity_area_raw = {e["entity_id"]: e["area_id"] or ""
+                                                       for e in (m.get("result") or []) if e.get("entity_id")}
+                            self._entity_device = {e["entity_id"]: e.get("device_id") or ""
+                                                   for e in (m.get("result") or []) if e.get("entity_id")}
+                            self._resolve_areas()
+                        elif m.get("id") == 6 and m.get("type") == "result":
+                            # devices carry the area for most MQTT/switch_as_x
+                            # lights (entity area_id is null there); keep it so
+                            # organisation() can fall back to it.
+                            self.device_area = {d["id"]: d["area_id"]
+                                                for d in (m.get("result") or [])
+                                                if d.get("id") and d.get("area_id")}
+                            self._resolve_areas()
                         elif m.get("id") == 5 and m.get("type") == "result":
                             self.floors = {f["floor_id"]: {"name": f.get("name") or f["floor_id"]}
                                            for f in (m.get("result") or []) if f.get("floor_id")}
@@ -100,6 +114,11 @@ class HomeAssistant:
                 log.warning("HA connection lost (%s); retry in %ss", self.last_error, backoff)
                 await asyncio.sleep(backoff)
                 backoff = min(backoff * 2, 60)
+
+    def _resolve_areas(self) -> None:
+        self.entity_area = {}
+        for eid, raw in self._entity_area_raw.items():
+            self.entity_area[eid] = raw or self.device_area.get(self._entity_device.get(eid, ""), "")
 
     def subset(self, entities: set[str]) -> dict[str, dict]:
         return {e: _slim(self.states[e]) for e in entities if e in self.states}
