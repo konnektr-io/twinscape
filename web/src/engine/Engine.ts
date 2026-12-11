@@ -238,9 +238,13 @@ export class Engine {
   private alignAnchor = new THREE.Vector3(-1.02, 0, 0.34);
   setAlign(a: Record<string, import("../types").SplatAlign>): void {
     this.filter = { ...this.filter, align: a };
+    const IDENTITY: import("../types").SplatAlign = { translation: [0, 0, 0], yawDeg: 0, scaleX: 1, scaleY: 1, scaleZ: 1 };
     for (const l of this.layers.values()) {
-      const one = a[l.def.id] ?? a.__default__;
-      if (one) l.applyAlign?.(one, this.alignAnchor);
+      // A layer missing from the record (cleared/reset) must fall back to
+      // identity so its delta un-applies -- previously it was skipped and
+      // the last delta stuck forever.
+      const one = a[l.def.id] ?? a.__default__ ?? IDENTITY;
+      l.applyAlign?.(one, this.alignAnchor);
     }
     this.requestRender();
   }
