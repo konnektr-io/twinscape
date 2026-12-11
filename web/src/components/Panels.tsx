@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
-import { Bug, Eye, EyeOff, Hammer, Lightbulb, LightbulbOff, Locate, RefreshCw, Save, ScrollText } from "lucide-react";
+import { Bug, Eye, EyeOff, Hammer, Lightbulb, LightbulbOff, Locate, Move3d, RefreshCw, Save, ScrollText } from "lucide-react";
 import { api } from "../api";
 import { brightness01, isOn, stateColor } from "../engine/layers/haLights";
 import { Badge, Btn, cx, fmtBytes, NumInput, Section } from "../lib/ui";
 import { useStore } from "../store";
-import type { BuildDiff, BuildDiffRow, IfcIndex, LayerDebug, LayerDef, PipelineRun, SceneDebug, Vec3 } from "../types";
+import type { BuildDiff, BuildDiffRow, IfcIndex, LayerDebug, LayerDef, PipelineRun, SceneDebug, SplatAlign, Vec3 } from "../types";
 import { engineRef } from "./Viewport";
 
 function useIndex(): IfcIndex | undefined {
@@ -127,6 +127,92 @@ function LayerDetail({ layer }: { layer: LayerDef }) {
       )}
     </div>
   );
+}
+
+// ----------------------------------------------------------------------------- Align (manual splat alignment)
+
+const ALIGN_ANCHOR = { x: -1.02, z: 0.34 }; // HE200B column, site frame
+
+/** Compose the user's live delta with the baked register into one register
+ * block the pipeline can re-bake. */
+function composedRegister(scene: any, a: SplatAlign): any {
+  const layer = scene.layers.find((l: any) => l.kind === "splat");
+  const reg = (layer?.build?.options?.register ?? {}) as any;
+  const sx0 = Number(reg.scaleX ?? reg.scale ?? 1), sz0 = Number(reg.scaleZ ?? reg.scale ?? 1);
+  const yaw0 = Number(reg.yawDeg ?? 0);
+  const [dx0, dz0] = (reg.translation ?? [0, 0]) as [number, number];
+  const anchor = (reg.anchor ?? [ALIGN_ANCHOR.x, ALIGN_ANCHOR.z]) as [number, number];
+  const A = (sx: number, sz: number, yawDeg: number) => {
+    const r = (yawDeg * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r);
+    return [[c * sx, -s * sz], [s * sx, c * sz]] as const;
+  };
+  const mul = (M: readonly (readonly number[])[], N: readonly (readonly number[])[]) =>
+    [[M[0][0] * N[0][0] + M[0][1] * N[1][0], M[0][0] * N[0][1] + M[0][1] * N[1][1]],
+     [M[1][0] * N[0][0] + M[1][1] * N[1][0], M[1][0] * N[0][1] + M[1][1] * N[1][1]]] as const;
+  const Au = A(a.scaleX, a.scaleZ, a.yawDeg ?? 0);
+  const Ab = A(sx0, sz0, yaw0);
+  const At = mul(Au, Ab);
+  const yawDeg = (Math.atan2(At[1][0], At[0][0]) * 180) / Math.PI;
+  const sx = Math.hypot(At[0][0], At[1][0]);
+  const sz = Math.hypot(At[0][1], At[1][1]);
+  const d = [
+    Au[0][0] * dx0 + Au[0][1] * dz0 + a.translation[0],
+    Au[1][0] * dx0 + Au[1][1] * dz0 + a.translation[2],
+  ];
+  return { anchor, scaleX: +sx.toFixed(4), scaleZ: +sz.toFixed(4), yawDeg: +yawDeg.toFixed(2),
+           translation: [+d[0].toFixed(4), +d[1].toFixed(4)] };
+}
+
+/** Manual splat alignment: live delta on top of the baked registration. */
+export function AlignPanel({ compact }: { compact?: boolean }) {
+  const scene = useStore((s) => s.scene);
+  const align = useStore((s) => s.align);
+  const [copied, setCopied] = useState(false);
+  if (!scene) return null;
+  const splat = scene.layers.find((l) => l.kind === "splat");
+  if (!splat) return null;
+  const set = (patch: Partial<SplatAlign>) =>
+    useStore.getState().set({ align: { ...useStore.getState().align, ...patch } });
+  const setT = (i: number, v: number) => {
+    const tr = [...useStore.getState().align.translation] as Vec3;
+    tr[i] = v;
+    set({ translation: tr });
+  };
+  const reset = () => useStore.getState().set({ align: { translation: [0, 0, 0], yawDeg: 0, scaleX: 1, scaleZ: 1 } });
+  const composed = composedRegister(scene, align);
+  const dirty = align.translation.some((v) => v !== 0) || align.yawDeg !== 0 || align.scaleX !== 1 || align.scaleZ !== 1;
+  const slider = (label: string, value: number, min: number, max: number, step: number, fmt: (v: number) => string,
+                  onChange: (v: number) => void, testid: string) => (
+    <div className="flex items-center gap-1" data-testid={testid}>
+      <span className="w-20 shrink-0">{label}</span>
+      <input type="range" className="min-w-0 flex-1" min={min} max={max} step={step} value={value}
+        onChange={(e) => onChange(Number(e.target.value))} />
+      <span className="w-14 text-right tabular-nums text-slate-300">{fmt(value)}</span>
+    </div>
+  );
+  const body = (
+    <div className="space-y-1.5 text-[11px] text-slate-400" data-testid="align-panel">
+      <p className="text-slate-500">Live tweak on top of the baked registration (about the column anchor). Dial it in, then copy the register JSON — a few % can be folded in on the server.</p>
+      {slider("move x (m)", align.translation[0], -3, 3, 0.05, (v) => v.toFixed(2), (v) => setT(0, v), "align-x")}
+      {slider("move z (m)", align.translation[2], -3, 3, 0.05, (v) => v.toFixed(2), (v) => setT(2, v), "align-z")}
+      {slider("height y (m)", align.translation[1], -1, 1, 0.05, (v) => v.toFixed(2), (v) => setT(1, v), "align-y")}
+      {slider("yaw (°)", align.yawDeg, -15, 15, 0.25, (v) => `${v > 0 ? "+" : ""}${v.toFixed(2)}`, (v) => set({ yawDeg: v }), "align-yaw")}
+      {slider("scale x", align.scaleX, 0.85, 1.18, 0.005, (v) => v.toFixed(3), (v) => set({ scaleX: v }), "align-sx")}
+      {slider("scale z", align.scaleZ, 0.85, 1.18, 0.005, (v) => v.toFixed(3), (v) => set({ scaleZ: v }), "align-sz")}
+      <div className="flex flex-wrap gap-1 pt-0.5">
+        <Btn onClick={reset} disabled={!dirty} testid="align-reset"><RefreshCw size={12} /> reset</Btn>
+        <Btn onClick={() => {
+            const txt = JSON.stringify(composed);
+            if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => setCopied(true)).catch(() => setCopied(false));
+            setCopied(true);
+          }} testid="align-copy" title="Composed register block to hand back">
+          <Move3d size={12} /> {copied ? "copied ✓" : "copy register JSON"}
+        </Btn>
+      </div>
+      <pre className="max-h-28 overflow-auto rounded bg-black/50 p-1.5 text-[10px] leading-snug text-slate-300" data-testid="align-composed">{JSON.stringify(composed, null, 1)}</pre>
+    </div>
+  );
+  return compact ? body : <Section title="Align splat">{body}</Section>;
 }
 
 // ----------------------------------------------------------------------------- Storeys
@@ -320,23 +406,85 @@ function Psets({ psets }: { psets: Record<string, Record<string, unknown>> }) {
 
 export function LightRow({ entity, state, room }: { entity: string; state?: { state: string; attributes: any } ; room?: string }) {
   const sceneId = useStore((s) => s.sceneId)!;
+  const offsets = useStore((s) => s.lightOffsets);
+  const [open, setOpen] = useState(false);
   const on = isOn(state as any);
   const col = stateColor(state as any);
   const call = (service: "toggle") => api.haCall(sceneId, entity, service).catch((e) => useStore.getState().logError(String(e)));
+  const off = (offsets[entity] ?? [0, 0, 0]) as Vec3;
+  const dirty = off.some((v) => v !== 0);
+  const setOff = (i: number, v: number) => {
+    const next = [...off] as Vec3; next[i] = v;
+    useStore.getState().set({ lightOffsets: { ...useStore.getState().lightOffsets, [entity]: next } });
+  };
+  const pin = () => {
+    // Fold the live offset into the binding position in the manifest.
+    // Positioned bindings: offset applies directly. Fixture/space bindings:
+    // pinning materialises an explicit position (current world point converted
+    // back through the anchor layer transform by the engine's world point).
+    useStore.getState().patchScene((s) => {
+      const b = s.bindings?.lights?.find((x) => x.entity === entity);
+      if (!b) return;
+      if (b.position) {
+        b.position = [b.position[0] + off[0], b.position[1] + off[1], b.position[2] + off[2]];
+      } else {
+        // Resolve world point via the engine's rendered lamp, then invert the
+        // anchor: binding positions live in the anchor layer's local frame.
+        const e: any = engineRef.current;
+        let world: any = null;
+        e?.scene?.traverse?.((o: any) => { if (o?.userData?.entity === entity && o.isMesh) world = o.position; });
+        const anchorId = s.bindings?.layer ?? "house";
+        const anchorLayer: any = e?.layers?.get?.(anchorId);
+        if (world && anchorLayer) {
+          const inv = anchorLayer.root.matrixWorld.clone().invert();
+          const local = world.clone().applyMatrix4(inv);
+          b.position = [+local.x.toFixed(3), +local.y.toFixed(3), +local.z.toFixed(3)];
+          delete b.fixture; delete b.space;
+        } else return;
+      }
+    });
+    const rest = { ...useStore.getState().lightOffsets }; delete rest[entity];
+    useStore.getState().set({ lightOffsets: rest });
+  };
   return (
-    <button
-      type="button"
-      data-testid={`light-${entity}`}
-      onClick={() => call("toggle")}
-      className={cx("flex w-full items-center gap-2 rounded-md border px-2 py-1.5 text-left text-xs transition-colors",
-        on ? "border-amber-500/50 bg-amber-500/10 text-amber-100" : "border-slate-800 bg-slate-900/50 text-slate-300 hover:bg-slate-800")}
-    >
-      {on ? <Lightbulb size={14} style={{ color: `#${col.getHexString()}` }} /> : <LightbulbOff size={14} className="text-slate-600" />}
-      <span className="min-w-0 flex-1 truncate">{state?.attributes?.friendly_name ?? entity}</span>
-      {room && <span className="truncate text-[10px] text-slate-500">{room}</span>}
-      {on && state?.attributes?.brightness != null && <span className="text-[10px] tabular-nums text-amber-300/80">{Math.round(brightness01(state as any) * 100)}%</span>}
-      {!state && <span className="text-[10px] text-rose-400">?</span>}
-    </button>
+    <div className="rounded-md border border-slate-800 bg-slate-900/50" data-testid={`light-wrap-${entity}`}>
+      <button
+        type="button"
+        data-testid={`light-${entity}`}
+        onClick={() => call("toggle")}
+        className={cx("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors",
+          on ? "border-amber-500/50 bg-amber-500/10 text-amber-100 border" : "text-slate-300 hover:bg-slate-800")}
+      >
+        {on ? <Lightbulb size={14} style={{ color: `#${col.getHexString()}` }} /> : <LightbulbOff size={14} className="text-slate-600" />}
+        <span className="min-w-0 flex-1 truncate">{state?.attributes?.friendly_name ?? entity}</span>
+        {dirty && <span className="text-[10px] text-amber-300" title="position nudged (not yet pinned)">moved</span>}
+        {room && <span className="truncate text-[10px] text-slate-500">{room}</span>}
+        {on && state?.attributes?.brightness != null && <span className="text-[10px] tabular-nums text-amber-300/80">{Math.round(brightness01(state as any) * 100)}%</span>}
+        {!state && <span className="text-[10px] text-rose-400">?</span>}
+      </button>
+      <button type="button" className="w-full px-2 pb-1 text-left text-[10px] text-slate-500 hover:text-slate-300" onClick={() => setOpen(!open)} data-testid={`light-nudge-toggle-${entity}`}>
+        {open ? "▾" : "▸"} nudge position{dirty ? ` (${off.map((v) => v.toFixed(2)).join(", ")})` : ""}
+      </button>
+      {open && (
+        <div className="space-y-1 px-2 pb-2 text-[11px] text-slate-400" data-testid={`light-nudge-${entity}`}>
+          <p className="text-slate-500">Offset in site frame (m). Live preview; “pin” writes it into the binding.</p>
+          {([["x", 0], ["y", 1], ["z", 2]] as const).map(([label, i]) => (
+            <div key={label} className="flex items-center gap-1">
+              <span className="w-3 uppercase text-slate-500">{label}</span>
+              <input type="range" className="min-w-0 flex-1" min={-3} max={3} step={0.05} value={off[i]}
+                onChange={(e) => setOff(i, Number(e.target.value))} />
+              <input type="number" step="0.05" value={off[i]}
+                onChange={(e) => setOff(i, parseFloat(e.target.value) || 0)}
+                className="w-16 rounded border border-slate-700 bg-slate-950 px-1 py-0.5 text-right tabular-nums" />
+            </div>
+          ))}
+          <div className="flex gap-1">
+            <Btn active={dirty} disabled={!dirty} onClick={pin} testid={`light-pin-${entity}`}>pin position</Btn>
+            <Btn disabled={!dirty} onClick={() => { const r = { ...useStore.getState().lightOffsets }; delete r[entity]; useStore.getState().set({ lightOffsets: r }); }} testid={`light-unpin-${entity}`}>reset</Btn>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 

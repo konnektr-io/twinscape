@@ -137,6 +137,8 @@ export class Engine {
         layer.applyFilter?.(this.filter);
         this.applyClipToNew(layer);
         layer.onHaStates?.(this.haStates, this.night);
+        if (this.filter.align && layer.def.kind === "splat") layer.applyAlign?.(this.filter.align, this.alignAnchor);
+        if (this.filter.lightOffsets) layer.applyLightOffsets?.(this.filter.lightOffsets);
         return layer;
       } catch (e) {
         this.ev.onLayer(id, { phase: "error", error: String((e as Error).message ?? e) });
@@ -229,6 +231,21 @@ export class Engine {
   setHaStates(states: Record<string, HaState>): void {
     this.haStates = states;
     for (const l of this.layers.values()) l.onHaStates?.(states, this.night);
+  }
+
+  /** Manual alignment delta for splat layers, applied about `anchor` (site frame). */
+  private alignAnchor = new THREE.Vector3(-1.02, 0, 0.34);
+  setAlign(a: import("../types").SplatAlign): void {
+    this.filter = { ...this.filter, align: a };
+    for (const l of this.layers.values()) l.applyAlign?.(a, this.alignAnchor);
+    this.requestRender();
+  }
+
+  /** Per-light nudges (site frame offsets by HA entity). */
+  setLightOffsets(offsets: Record<string, import("../types").Vec3>): void {
+    this.filter = { ...this.filter, lightOffsets: offsets };
+    for (const l of this.layers.values()) l.applyLightOffsets?.(offsets);
+    this.requestRender();
   }
 
   /** Give a freshly loaded layer the current section planes (meshes only;

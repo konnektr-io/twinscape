@@ -27,6 +27,20 @@ export interface LayerDef {
   build?: { recipe: string; source: string; options?: Record<string, unknown> };
 }
 
+/** Manual splat alignment (live, runtime): a delta applied ON TOP of the baked
+ * registration, about the HE200B column anchor in site frame. The user dials
+ * this to ~95% in the browser; the remaining tweaks get folded into the
+ * manifest register block server-side (see AlignPanel "copy JSON"). */
+export interface SplatAlign {
+  /** metres, site frame (x east, y up, z north-negative convention as in scene) */
+  translation: Vec3;
+  /** degrees about Y at the anchor */
+  yawDeg: number;
+  /** additional scale factors (multiplied onto the baked asset) */
+  scaleX: number;
+  scaleZ: number;
+}
+
 export interface LightBinding {
   entity: string;
   fixture?: string;

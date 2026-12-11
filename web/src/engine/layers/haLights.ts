@@ -96,6 +96,7 @@ export async function loadHaLightsLayer(ctx: LayerContext, def: LayerDef): Promi
     halo.userData.entity = b.entity;
     root.add(light, bulb, halo);
     lamps.push({ binding: b, light, bulb, halo, world, room });
+    (lamps[lamps.length - 1] as any)._base = world.clone();
   }
   ctx.report({ phase: "ready", nodes: lamps.length, error: missing ? `${missing} binding(s) could not be placed` : undefined });
 
@@ -109,7 +110,22 @@ export async function loadHaLightsLayer(ctx: LayerContext, def: LayerDef): Promi
       ctx.requestRender();
     },
     setTransform() {
-      /* positions follow the anchor layer */
+      /* positions are anchor-world absolute; offsets re-apply via applyLightOffsets */
+    },
+    applyLightOffsets(offsets) {
+      for (const l of lamps) {
+        const o = offsets[l.binding.entity];
+        const base = (l as any)._base as THREE.Vector3 | undefined;
+        if (!o) { if (base) { l.world.copy(base); } }
+        else {
+          if (!base) (l as any)._base = l.world.clone();
+          l.world.copy((l as any)._base).add(new THREE.Vector3(...o));
+        }
+        l.light.position.copy(l.world);
+        l.bulb.position.copy(l.world);
+        l.halo.position.copy(l.world);
+      }
+      ctx.requestRender();
     },
     onHaStates(states, night) {
       last = states;

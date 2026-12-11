@@ -121,6 +121,22 @@ export async function loadSplatLayer(ctx: LayerContext, def: LayerDef): Promise<
       applySection((f as any).section ?? null);
       ctx.requestRender();
     },
+    applyAlign(a, anchor) {
+      // M = T(anchor + d) * R(yaw) * S(sx,1,sz) * T(-anchor), composed with the
+      // manifest transform (the pure vertical lift). Setting root.matrixAutoUpdate
+      // off via matrix composition keeps this exact and cheap (uniform writes).
+      const th = THREE.MathUtils.degToRad(a.yawDeg);
+      const m = new THREE.Matrix4()
+        .makeTranslation(anchor.x + a.translation[0], anchor.y + a.translation[1], anchor.z + a.translation[2])
+        .multiply(new THREE.Matrix4().makeRotationY(th))
+        .multiply(new THREE.Matrix4().makeScale(a.scaleX, 1, a.scaleZ))
+        .multiply(new THREE.Matrix4().makeTranslation(-anchor.x, -anchor.y, -anchor.z));
+      const base = new THREE.Matrix4().compose(root.position, root.quaternion, root.scale);
+      root.matrixAutoUpdate = false;
+      root.matrix.multiplyMatrices(base, m);
+      root.matrixWorldNeedsUpdate = true;
+      ctx.requestRender();
+    },
     dispose() {
       ctx.three.remove(root);
       mesh.dispose();
