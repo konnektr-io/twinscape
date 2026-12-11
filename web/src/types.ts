@@ -117,6 +117,12 @@ export interface HaState {
   };
 }
 
+export interface HaOrganisation {
+  areas: Record<string, { name: string; floor_id?: string | null }>;
+  floors: Record<string, { name: string }>;
+  entityArea: Record<string, string | null>;
+}
+
 export interface LayerStatus {
   state?: "ok" | "stale" | "failed" | "never-built" | "static" | string;
   buildLayer?: string;

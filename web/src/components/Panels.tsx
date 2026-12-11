@@ -327,17 +327,73 @@ export function LightsPanel({ compact }: { compact?: boolean }) {
   const scene = useStore((s) => s.scene)!;
   const haStates = useStore((s) => s.haStates);
   const haLink = useStore((s) => s.haLink);
+  const haOrg = useStore((s) => s.haOrg);
   const night = useStore((s) => s.night);
   const idx = useIndex();
-  const rows = (scene.bindings?.lights ?? []).map((b) => {
-    const room = b.space ?? idx?.lightFixtures.find((f) => f.guid === b.fixture)?.space ?? undefined;
-    return { b, room: room ?? "" };
-  }).sort((a, z) => a.room.localeCompare(z.room));
-  const onCount = rows.filter((r) => isOn(haStates[r.b.entity])).length;
+
+  // Grouping mirrors the HA dashboard: areas (in HA order), under floors
+  // (in HA order) when known. The IFC room is only a fallback label for the
+  // row itself; entities HA does not place go to "Unassigned" rather than
+  // being silently filed under a guessed room.
+  const groups = useMemo(() => {
+    const rows = (scene.bindings?.lights ?? []).map((b) => {
+      const areaId = haOrg?.entityArea?.[b.entity] ?? null;
+      const area = areaId ? haOrg?.areas[areaId] : undefined;
+      const floorId = area?.floor_id ?? null;
+      const ifcRoom = b.space ?? idx?.lightFixtures.find((f) => f.guid === b.fixture)?.space ?? undefined;
+      return {
+        b,
+        areaId,
+        areaName: area?.name ?? null,
+        floorId,
+        floorName: floorId ? haOrg?.floors[floorId]?.name ?? floorId : null,
+        room: ifcRoom ?? area?.name ?? "",
+      };
+    });
+    const floorOrder = new Map<string, number>();
+    [...(haOrg?.floors ? Object.entries(haOrg.floors) : [])].forEach(([id], i) => floorOrder.set(id, i));
+    const areaOrder = new Map<string, number>();
+    [...(haOrg?.areas ? Object.keys(haOrg.areas) : [])].forEach((id, i) => areaOrder.set(id, i));
+    const by = new Map<string, typeof rows>();
+    for (const r of rows) {
+      const key = r.areaId ?? "__unassigned__";
+      by.set(key, [...(by.get(key) ?? []), r]);
+    }
+    const sorted = [...by.entries()].map(([key, items]) => {
+      const first = items[0];
+      return {
+        key,
+        title: first.areaName ?? "Unassigned",
+        floorId: first.floorId,
+        floorName: first.floorName,
+        items: items.sort((a, z) => (haStates[a.b.entity] ? 0 : 1) - (haStates[z.b.entity] ? 0 : 1) ||
+                                      a.b.entity.localeCompare(z.b.entity)),
+      };
+    }).sort((a, z) => {
+      if (a.key === "__unassigned__") return 1;
+      if (z.key === "__unassigned__") return -1;
+      const fa = floorOrder.get(a.floorId ?? "") ?? 99, fz = floorOrder.get(z.floorId ?? "") ?? 99;
+      if (fa !== fz) return fa - fz;
+      return (areaOrder.get(a.key) ?? 99) - (areaOrder.get(z.key) ?? 99);
+    });
+    return sorted;
+  }, [scene, haOrg, idx]);
+
+  const onCount = (scene.bindings?.lights ?? []).filter((b) => isOn(haStates[b.entity])).length;
   const body = (
-    <div className="space-y-1" data-testid="lights-panel">
-      {rows.map(({ b, room }) => <LightRow key={b.entity} entity={b.entity} state={haStates[b.entity]} room={room} />)}
-      {!rows.length && <p className="text-xs text-slate-500">No lights bound in this scene.</p>}
+    <div className="space-y-2" data-testid="lights-panel">
+      {groups.map((g) => (
+        <div key={g.key} data-testid={`light-group-${g.key}`}>
+          <div className="mb-1 text-[10px] uppercase tracking-wider text-slate-500">
+            {g.floorName ? `${g.floorName} · ` : ""}{g.title}
+            <span className="ml-1 text-slate-600">({g.items.filter((r) => isOn(haStates[r.b.entity])).length}/{g.items.length} on)</span>
+          </div>
+          <div className="space-y-1">
+            {g.items.map(({ b, room }) => <LightRow key={b.entity} entity={b.entity} state={haStates[b.entity]} room={room} />)}
+          </div>
+        </div>
+      ))}
+      {!groups.length && <p className="text-xs text-slate-500">No lights bound in this scene.</p>}
     </div>
   );
   if (compact) return body;

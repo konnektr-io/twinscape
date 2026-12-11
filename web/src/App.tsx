@@ -78,7 +78,7 @@ function SceneView({ sceneId, viewId }: { sceneId: string; viewId: string }) {
     if (!scene?.bindings?.lights?.length) return;
     return subscribeHa(
       sceneId,
-      (states) => useStore.getState().set({ haStates: states }),
+      (states, _conn, org) => useStore.getState().set({ haStates: states, haOrg: org ?? useStore.getState().haOrg }),
       (s) => useStore.getState().set({ haStates: { ...useStore.getState().haStates, [s.entity_id]: s } }),
       (up) => useStore.getState().set({ haLink: up }),
     );

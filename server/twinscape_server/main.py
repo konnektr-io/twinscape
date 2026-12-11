@@ -227,8 +227,9 @@ def job_logs(name: str) -> Response:
 @app.get("/api/scenes/{scene_id}/ha/states")
 def ha_states(scene_id: str) -> dict:
     sc = _scene(scene_id)
+    bound = bound_entities(sc)
     return {"connected": ha.connected, "enabled": ha.enabled, "error": ha.last_error,
-            "states": ha.subset(bound_entities(sc))}
+            "states": ha.subset(bound), "organisation": ha.organisation(bound)}
 
 
 @app.post("/api/scenes/{scene_id}/ha/call")
@@ -258,7 +259,9 @@ async def ha_stream(ws: WebSocket, scene_id: str) -> None:
     q: asyncio.Queue = asyncio.Queue()
     ha.listeners.add(q)
     try:
-        await ws.send_text(json.dumps({"type": "snapshot", "states": ha.subset(allowed), "connected": ha.connected}))
+        await ws.send_text(json.dumps({"type": "snapshot", "states": ha.subset(allowed),
+                                       "connected": ha.connected,
+                                       "organisation": ha.organisation(allowed)}))
         while True:
             st = await q.get()
             if st["entity_id"] in allowed:

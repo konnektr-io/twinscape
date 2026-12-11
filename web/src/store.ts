@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { FrameStats } from "./engine/Engine";
-import type { HaState, LayerRuntime, LayerStatus, SceneDef, SectionBox, Selection, ViewDef } from "./types";
+import type { HaOrganisation, HaState, LayerRuntime, LayerStatus, SceneDef, SectionBox, Selection, ViewDef } from "./types";
 
 export const ALL_PANELS = ["layers", "inspector", "lights", "pipelines", "debug", "storeys", "section", "scene"];
 
@@ -16,6 +16,8 @@ interface State {
   selection: Selection | null;
   haStates: Record<string, HaState>;
   haLink: boolean;
+  /** HA area/floor organisation for the bound entities (from the server) */
+  haOrg: HaOrganisation | null;
   night: boolean;
   storeys: string[] | null; // null = all
   /** active section/clip box (world/site frame); null = no clipping */
@@ -44,6 +46,7 @@ export const useStore = create<State>((set, get) => ({
   selection: null,
   haStates: {},
   haLink: false,
+  haOrg: null,
   night: false,
   storeys: null,
   section: null,

@@ -29,6 +29,12 @@ class HomeAssistant:
         self.token = os.environ.get("HA_TOKEN", "")
         self.enabled = bool(self.url and self.token)
         self.states: dict[str, dict] = {}
+        # HA area/floor organisation, refreshed at connect and hourly. The
+        # browser only receives the SLICE for a scene's bound entities.
+        self.areas: dict[str, dict] = {}          # area_id -> {name, floor_id}
+        self.entity_area: dict[str, str] = {}     # entity_id -> area_id
+        self.floors: dict[str, dict] = {}         # floor_id -> {name}
+        self._areas_task: asyncio.Task | None = None
         self.listeners: set[asyncio.Queue] = set()
         self.connected = False
         self.last_error: str | None = None
@@ -58,12 +64,26 @@ class HomeAssistant:
                         raise RuntimeError(f"auth failed: {msg.get('type')}")
                     await ws.send(json.dumps({"id": 1, "type": "get_states"}))
                     await ws.send(json.dumps({"id": 2, "type": "subscribe_events", "event_type": "state_changed"}))
+                    await ws.send(json.dumps({"id": 3, "type": "config/area_registry/list"}))
+                    await ws.send(json.dumps({"id": 4, "type": "config/entity_registry/list"}))
+                    await ws.send(json.dumps({"id": 5, "type": "config/floor_registry/list"}))
                     self.connected, self.last_error, backoff = True, None, 1
                     log.info("connected to Home Assistant")
                     async for raw in ws:
                         m = json.loads(raw)
                         if m.get("id") == 1 and m.get("type") == "result":
                             self.states = {s["entity_id"]: s for s in m.get("result") or []}
+                        elif m.get("id") == 3 and m.get("type") == "result":
+                            self.areas = {a["area_id"]: {"name": a.get("name") or a["area_id"],
+                                                         "floor_id": a.get("floor_id")}
+                                            for a in (m.get("result") or []) if a.get("area_id")}
+                        elif m.get("id") == 4 and m.get("type") == "result":
+                            self.entity_area = {e["entity_id"]: e["area_id"]
+                                                for e in (m.get("result") or [])
+                                                if e.get("entity_id") and e.get("area_id")}
+                        elif m.get("id") == 5 and m.get("type") == "result":
+                            self.floors = {f["floor_id"]: {"name": f.get("name") or f["floor_id"]}
+                                           for f in (m.get("result") or []) if f.get("floor_id")}
                         elif m.get("type") == "event":
                             data = m["event"]["data"]
                             new = data.get("new_state")
@@ -83,6 +103,17 @@ class HomeAssistant:
 
     def subset(self, entities: set[str]) -> dict[str, dict]:
         return {e: _slim(self.states[e]) for e in entities if e in self.states}
+
+    def organisation(self, entities: set[str]) -> dict[str, Any]:
+        """Area/floor membership for exactly the bound entities (nothing
+        else leaves the server). Unassigned entities get area=null."""
+        area_of = {e: self.entity_area.get(e) for e in sorted(entities)}
+        return {
+            "areas": {aid: self.areas[aid] for aid in set(area_of.values()) if aid and aid in self.areas},
+            "floors": {fid: self.floors[fid] for fid in
+                       {a["floor_id"] for a in self.areas.values() if a.get("floor_id")} if fid in self.floors},
+            "entityArea": area_of,
+        }
 
     async def call(self, entity: str, service: str, data: dict[str, Any] | None = None) -> None:
         if service not in ALLOWED_SERVICES:

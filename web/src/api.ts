@@ -52,7 +52,7 @@ export const api = {
 /** Live HA states for the scene's bound entities; reconnects forever. */
 export function subscribeHa(
   sceneId: string,
-  onSnapshot: (states: Record<string, HaState>, connected: boolean) => void,
+  onSnapshot: (states: Record<string, HaState>, connected: boolean, organisation?: import("./types").HaOrganisation | null) => void,
   onState: (s: HaState) => void,
   onLink: (up: boolean) => void,
 ): () => void {
@@ -68,7 +68,7 @@ export function subscribeHa(
     };
     ws.onmessage = (ev) => {
       const m = JSON.parse(ev.data);
-      if (m.type === "snapshot") onSnapshot(m.states, m.connected);
+      if (m.type === "snapshot") onSnapshot(m.states, m.connected, m.organisation ?? null);
       else if (m.type === "state") onState(m.state);
     };
     ws.onclose = () => {

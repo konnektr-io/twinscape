@@ -113,6 +113,10 @@ def main() -> int:
         wait(page, "() => window.__twinscape.store.getState().haLink", 20, "HA link")
         n_states = page.evaluate("() => Object.keys(window.__twinscape.store.getState().haStates).length")
         check("HA live states for bound entities", n_states == n_bind, {"states": n_states, "bound": n_bind})
+        org = page.evaluate("() => window.__twinscape.store.getState().haOrg")
+        check("HA organisation delivered (bound entities only)",
+              bool(org) and set(org.get("entityArea", {}).keys()) <= set(page.evaluate("() => (window.__twinscape.store.getState().scene.bindings.lights||[]).map(b=>b.entity)")),
+              {"areas": list((org or {}).get("areas", {}).keys())[:8], "assigned": sum(1 for v in (org or {}).get("entityArea", {}).values() if v)})
         print("shot", shot(page, out / "studio.png"))
 
         # pick: project the house centre to the screen and click there via the engine
