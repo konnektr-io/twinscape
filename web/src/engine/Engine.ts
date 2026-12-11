@@ -193,6 +193,7 @@ export class Engine {
   setSection(box: import("../types").SectionBox | null): void {
     this.filter = { ...this.filter, section: box };
     const planes = sectionToPlanes(box);
+    this.renderer.localClippingEnabled = true;
     this.scene.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh || (o as any).isSplatMesh) return;
