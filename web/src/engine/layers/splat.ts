@@ -164,7 +164,7 @@ export async function loadSplatLayer(ctx: LayerContext, def: LayerDef): Promise<
       // exactly instead of snapping back to the pre-delta pose.
       const layerSelf: any = (this as any);
       const pending = layerSelf._pendingAlign;
-      if (pending) layerSelf.applyAlign(pending);
+      if (pending) layerSelf.applyAlign(pending, layerSelf._alignAnchor ?? new THREE.Vector3(-1.02, -1.7, 0.34));
       ctx.requestRender();
     },
     applyFilter(f) {
@@ -175,6 +175,11 @@ export async function loadSplatLayer(ctx: LayerContext, def: LayerDef): Promise<
     applyAlign(a, anchor) {
       // remember the latest delta so setTransform (bake) can re-apply it
       (this as any)._pendingAlign = a;
+      // Back-compat: the Engine passes a Vector3 anchor; older callers may
+      // pass a plain {x,z} -- normalise so anchor.y access never throws.
+      const A3 = anchor && (anchor as any).isVector3 ? anchor
+        : new THREE.Vector3((anchor as any)?.x ?? -1.02, (anchor as any)?.y ?? -1.7, (anchor as any)?.z ?? 0.34);
+      anchor = A3;
       // M = T(anchor + d) * R(yaw) * S(sx,1,sz) * T(-anchor), composed with the
       // manifest transform (the pure vertical lift). Setting root.matrixAutoUpdate
       // off via matrix composition keeps this exact and cheap (uniform writes).
