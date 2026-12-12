@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
-import { Bug, Eye, EyeOff, Hammer, Lightbulb, LightbulbOff, Locate, Move3d, RefreshCw, Save, ScrollText } from "lucide-react";
+import { Bug, Eye, EyeOff, Hammer, Lightbulb, LightbulbOff, Locate, RefreshCw, Save, ScrollText } from "lucide-react";
 import { api } from "../api";
 import { brightness01, isOn, stateColor } from "../engine/layers/haLights";
 import { Badge, Btn, cx, fmtBytes, NumInput, Section } from "../lib/ui";
@@ -134,18 +134,20 @@ function LayerDetail({ layer }: { layer: LayerDef }) {
 
 // ----------------------------------------------------------------------------- Align (manual splat alignment)
 
-/** Compose the user's live delta with this layer's baked register into one
- * register block the pipeline can re-bake server-side. */
+/**
+ * Compose the user's live delta with this layer's runtime register into one
+ * register block. ORDER MATTERS and was wrong until v0.1.17: the engine
+ * renders root = BASE * Mdelta (the delta is applied to the asset FIRST,
+ * the manifest register maps it to the scene), so in XZ:
+ *   At = Ab . Au,  dt = Ab . du + db
+ * (Ab = manifest register, bake convention R(yaw)*diag; Au = three.js
+ * rotationY(yaw_u)*diag(scale_u) in (x,z) basis [[c, s], [-s, c]]*diag.)
+ * The panel previously emitted Au . Ab -- different by up to ~0.5 m at the
+ * far corner for a -15deg delta, which is why every copied JSON baked to
+ * something else than what was dialled in. The "bake register" button now
+ * saves this exact block through the scene API; no copy-paste hand-off.
+ */
 function composedRegister(layer: LayerDef, a: SplatAlign): any {
-  // EXACT composition (no decomposition): At = Au . Ab with
-  //   Ab = R_b . diag(sxb, szb)   (baked register, bake convention:
-  //        XZ [[c,-s],[s,c]] -- i.e. three.js rotationY(-yaw))
-  //   Au = three.js rotationY(au) . diag(au_sx, au_sz)
-  //        = [[c.au_sx, s.au_sz], [-s.au_sx, c.au_sz]] in XZ (x,z) basis
-  // Emitted as a full 2x2 ("matrix": [[m00,m01],[m10,m11]] mapping (x,z))
-  // so the offline bake applies it verbatim -- shear included, no polar
-  // approximation. (v0.1.10-12 decomposed this and flipped the yaw sign:
-  // the baked splat rotated ~2x the wrong way. Exact matrix now.)
   const reg = (layer.build?.options?.register ?? {}) as any;
   const sxb = Number(reg.scaleX ?? reg.scale ?? 1), szb = Number(reg.scaleZ ?? reg.scale ?? 1);
   const [dx0, dz0] = (reg.translation ?? [0, 0]) as [number, number];
@@ -161,12 +163,12 @@ function composedRegister(layer: LayerDef, a: SplatAlign): any {
   const sau = (a.yawDeg * Math.PI) / 180, cau = Math.cos(sau), sau_s = Math.sin(sau);
   const Au = [[cau * a.scaleX, sau_s * a.scaleZ], [-sau_s * a.scaleX, cau * a.scaleZ]] as const;
   const At = [
-    [Au[0][0] * Ab[0][0] + Au[0][1] * Ab[1][0], Au[0][0] * Ab[0][1] + Au[0][1] * Ab[1][1]],
-    [Au[1][0] * Ab[0][0] + Au[1][1] * Ab[1][0], Au[1][0] * Ab[0][1] + Au[1][1] * Ab[1][1]],
+    [Ab[0][0] * Au[0][0] + Ab[0][1] * Au[1][0], Ab[0][0] * Au[0][1] + Ab[0][1] * Au[1][1]],
+    [Ab[1][0] * Au[0][0] + Ab[1][1] * Au[1][0], Ab[1][0] * Au[0][1] + Ab[1][1] * Au[1][1]],
   ] as const;
   const d = [
-    Au[0][0] * dx0 + Au[0][1] * dz0 + a.translation[0],
-    Au[1][0] * dx0 + Au[1][1] * dz0 + a.translation[2],
+    Ab[0][0] * a.translation[0] + Ab[0][1] * a.translation[2] + dx0,
+    Ab[1][0] * a.translation[0] + Ab[1][1] * a.translation[2] + dz0,
   ];
   const sy = +((a.scaleY ?? 1) * syb).toFixed(4);
   const out: any = {
@@ -187,7 +189,8 @@ const DEFAULT_ALIGN: SplatAlign = { translation: [0, 0, 0], yawDeg: 0, scaleX: 1
  * for server-side re-baking. */
 export function AlignControls({ layer }: { layer: LayerDef }) {
   const alignAll = useStore((s) => s.alignByLayer);
-  const [copied, setCopied] = useState(false);
+  const [bakeMsg, setBakeMsg] = useState<string | null>(null);
+  const [baking, setBaking] = useState(false);
   const align = alignAll[layer.id] ?? DEFAULT_ALIGN;
   const set = (patch: Partial<SplatAlign>) =>
     useStore.getState().set({ alignByLayer: { ...useStore.getState().alignByLayer, [layer.id]: { ...align, ...patch } } });
@@ -201,6 +204,23 @@ export function AlignControls({ layer }: { layer: LayerDef }) {
     useStore.getState().set({ alignByLayer: rest });
   };
   const composed = composedRegister(layer, align);
+  const bake = async () => {
+    setBaking(true); setBakeMsg(null);
+    try {
+      useStore.getState().patchScene((sc) => {
+        const L = sc.layers.find((x) => x.id === layer.id)!;
+        if (!L.build) (L as any).build = { recipe: "splat", source: "" };
+        L.build!.options = { ...(L.build!.options ?? {}), register: composed };
+      });
+      const s = await api.saveScene(useStore.getState().scene!);
+      useStore.getState().markSaved(s);
+      const rest = { ...useStore.getState().alignByLayer }; delete rest[layer.id];
+      useStore.getState().set({ alignByLayer: rest });
+      setBakeMsg("baked ✓ — live delta cleared, register saved (reload to re-read)");
+    } catch (e) {
+      setBakeMsg(`bake failed: ${e}`);
+    } finally { setBaking(false); }
+  };
   const dirty = align.translation.some((v) => v !== 0) || align.yawDeg !== 0 || align.scaleX !== 1 || (align.scaleY ?? 1) !== 1 || align.scaleZ !== 1;
   const slider = (label: string, value: number, min: number, max: number, step: number, fmt: (v: number) => string,
                   onChange: (v: number) => void, testid: string) => (
@@ -213,7 +233,7 @@ export function AlignControls({ layer }: { layer: LayerDef }) {
   );
   return (
     <div className="space-y-1.5 border-t border-slate-800 pt-2 text-[11px] text-slate-400" data-testid={`align-${layer.id}`}>
-      <div className="text-slate-500">align this splat (live, about the column anchor) — dial to ~95%, then copy the JSON back</div>
+      <div className="text-slate-500">align this splat (live, about the column anchor) — dial it in, then “bake register” saves it permanently. Note: scale x/z stretch in the cloud's own rotated frame (they read coupled vs the room); scale y (vert) only stretches height.</div>
       {slider("move x (m)", align.translation[0], -5, 5, 0.05, (v) => v.toFixed(2), (v) => setT(0, v), `align-${layer.id}-x`)}
       {slider("move z (m)", align.translation[2], -5, 5, 0.05, (v) => v.toFixed(2), (v) => setT(2, v), `align-${layer.id}-z`)}
       {slider("height y (m)", align.translation[1], -1.5, 1.5, 0.05, (v) => v.toFixed(2), (v) => setT(1, v), `align-${layer.id}-y`)}
@@ -223,15 +243,12 @@ export function AlignControls({ layer }: { layer: LayerDef }) {
       {slider("scale z", align.scaleZ, 0.4, 1.8, 0.005, (v) => v.toFixed(3), (v) => set({ scaleZ: v }), `align-${layer.id}-sz`)}
       <div className="flex flex-wrap gap-1 pt-0.5">
         <Btn onClick={reset} disabled={!dirty} testid={`align-${layer.id}-reset`}><RefreshCw size={12} /> reset</Btn>
-        <Btn onClick={() => {
-            const txt = JSON.stringify(composed);
-            if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => setCopied(true)).catch(() => setCopied(false));
-            setCopied(true);
-          }} testid={`align-${layer.id}-copy`} title="Composed register block to hand back">
-          <Move3d size={12} /> {copied ? "copied ✓" : "copy register JSON"}
+        <Btn onClick={bake} disabled={!dirty || baking} testid={`align-${layer.id}-bake`} title="Save the composed register into the scene manifest (no copy-paste)">
+          <Save size={12} /> {baking ? "baking…" : "bake register"}
         </Btn>
       </div>
       <pre className="max-h-28 overflow-auto rounded bg-black/50 p-1.5 text-[10px] leading-snug text-slate-300" data-testid={`align-${layer.id}-composed`}>{JSON.stringify(composed, null, 1)}</pre>
+      {bakeMsg && <div className="text-[11px] text-slate-300" data-testid={`align-${layer.id}-bake-msg`}>{bakeMsg}</div>}
     </div>
   );
 }
