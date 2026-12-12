@@ -159,12 +159,11 @@ export async function loadSplatLayer(ctx: LayerContext, def: LayerDef): Promise<
     setTransform(d) {
       applyTransform(root, d);
       applyRuntimeRegister((d.build?.options as any)?.register);
-      // A live delta may be on screen (post-bake it was just saved into the
-      // register): re-apply it on the new base so the view is preserved
-      // exactly instead of snapping back to the pre-delta pose.
-      const layerSelf: any = (this as any);
-      const pending = layerSelf._pendingAlign;
-      if (pending) layerSelf.applyAlign(pending, layerSelf._alignAnchor ?? new THREE.Vector3(-1.02, -1.7, 0.34));
+      // NOTE: do NOT re-apply the pending delta here. On a bake, the delta
+      // was just folded into the new register (applyRuntimeRegister above
+      // already set _regBase to the dialled-in pose); the store then clears
+      // the delta and applyAlign(identity) restores _regBase -- exactly the
+      // pose on screen. Re-applying would double-transform.
       ctx.requestRender();
     },
     applyFilter(f) {
