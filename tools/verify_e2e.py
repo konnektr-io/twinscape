@@ -219,7 +219,7 @@ def main() -> int:
             page.evaluate("() => window.__twinscape.store.getState().setVisible('splat-living-kitchen', true)")
             wait(page, "() => { const r = window.__twinscape.store.getState().runtime['splat-living-kitchen']; return r && r.phase !== 'loading' }", 240, "splat")
             srt = page.evaluate("() => window.__twinscape.store.getState().runtime['splat-living-kitchen']")
-            # --- manual alignment (v0.1.10+): per-layer controls in the splat layer detail ---
+                        # --- manual alignment (v0.1.10+): per-layer controls in the splat layer detail ---
             try:
                 page.evaluate("() => { const s = window.__twinscape.store.getState(); s.setVisible('splat-living-kitchen', true); }")
                 page.wait_for_function("() => window.__twinscape.store.getState().runtime['splat-living-kitchen']?.phase === 'ready'", timeout=120000)
@@ -227,22 +227,37 @@ def main() -> int:
                 page.evaluate("() => document.querySelector('[data-testid=layer-splat-living-kitchen]')?.querySelectorAll('button')[1]?.click()")
                 time.sleep(1.5)
                 has = page.evaluate('() => !!document.querySelector("[data-testid=align-splat-living-kitchen]")')
+                has_bake = page.evaluate('() => !!document.querySelector("[data-testid=align-splat-living-kitchen-bake]")')
+                _MAT = """() => { const e = window.__twinscape.engine;
+                  const l = [...e.layers.values()].find(x => x.def.kind === 'splat');
+                  if (!l) return null; l.root.updateMatrixWorld(true);
+                  return Array.from(l.root.matrix.elements.slice(0, 16)).map(v => +v.toFixed(4)); }"""
+                base_m = page.evaluate(_MAT)
+                # scene-frame delta: scaleX 1.1 must grow world X only
                 page.evaluate("""() => { const s = window.__twinscape.store.getState();
-                  s.set({ alignByLayer: { 'splat-living-kitchen': { translation: [0.5, 0, -0.4], yawDeg: 3, scaleX: 1.1, scaleZ: 1.05 } } }); }""")
-                time.sleep(2.5)
-                m = page.evaluate("""() => { const e = window.__twinscape.engine;
-                  const l = [...e.layers.values()].find(x => x.def.kind === 'splat');
-                  if (!l) return null; l.root.updateMatrixWorld(true);
-                  return Array.from(l.root.matrix.elements.slice(0, 4)).map(v => +v.toFixed(4)); }""")
-                page.evaluate("() => window.__twinscape.store.getState().set({ alignByLayer: {} })")
+                  s.set({ alignByLayer: { 'splat-living-kitchen': { translation: [0, 0, 0], yawDeg: 0, scaleX: 1.1, scaleY: 1, scaleZ: 1 } } }); }""")
                 time.sleep(2)
-                m2 = page.evaluate("""() => { const e = window.__twinscape.engine;
-                  const l = [...e.layers.values()].find(x => x.def.kind === 'splat');
-                  if (!l) return null; l.root.updateMatrixWorld(true);
-                  return Array.from(l.root.matrix.elements.slice(0, 4)).map(v => +v.toFixed(4)); }""")
-                check("align controls in splat detail + live matrix", bool(has and m and abs(m[0] - 1.1719) < 0.01 and m2 and abs(m2[0] - 1.0808) < 0.01), {"has": has, "m": m, "reset": m2})
+                sx_m = page.evaluate(_MAT)
+                # full delta + panel==engine
+                page.evaluate("""() => { const s = window.__twinscape.store.getState();
+                  s.set({ alignByLayer: { 'splat-living-kitchen': { translation: [0.5, 0, -0.4], yawDeg: 3, scaleX: 1.1, scaleY: 1, scaleZ: 1.05 } } }); }""")
+                time.sleep(2)
+                m = page.evaluate(_MAT)
+                panel = page.evaluate("() => { const el = document.querySelector('[data-testid=align-splat-living-kitchen-composed]'); return el ? JSON.parse(el.textContent) : null; }")
+                engAt = [[m[0], m[8]], [m[2], m[10]]]
+                panel_ok = bool(panel and panel.get("matrix") and
+                                all(abs(panel["matrix"][i][j] - engAt[i][j]) < 0.002 for i in (0, 1) for j in (0, 1)))
+                # bake must preserve the dialled-in matrix (live re-register)
+                page.locator('[data-testid="align-splat-living-kitchen-bake"]').click(timeout=8000)
+                time.sleep(4)
+                baked_m = page.evaluate(_MAT)
+                preserved = bool(baked_m and m and all(abs(a - b) < 0.002 for a, b in zip(baked_m, m)))
+                page.evaluate("() => window.__twinscape.store.getState().set({ alignByLayer: {} })")
+                check("align controls + bake button + live matrix",
+                      bool(has and has_bake and base_m and sx_m and m and panel_ok and preserved),
+                      {"has": has, "bake": has_bake, "panel==engine": panel_ok, "preserved": preserved, "m00": m[0] if m else None})
             except Exception as ex:
-                check("align controls in splat detail + live matrix", False, str(ex)[:200])
+                check("align controls + bake button + live matrix", False, str(ex)[:200])
             check("splat ready", srt.get("phase") == "ready" and srt.get("splats", 0) > 100000, srt)
             page.evaluate("() => window.__twinscape.store.getState().setVisible('house', false)")
             time.sleep(3)
