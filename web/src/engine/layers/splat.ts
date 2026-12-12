@@ -159,6 +159,12 @@ export async function loadSplatLayer(ctx: LayerContext, def: LayerDef): Promise<
     setTransform(d) {
       applyTransform(root, d);
       applyRuntimeRegister((d.build?.options as any)?.register);
+      // A live delta may be on screen (post-bake it was just saved into the
+      // register): re-apply it on the new base so the view is preserved
+      // exactly instead of snapping back to the pre-delta pose.
+      const layerSelf: any = (this as any);
+      const pending = layerSelf._pendingAlign;
+      if (pending) layerSelf.applyAlign(pending);
       ctx.requestRender();
     },
     applyFilter(f) {
@@ -167,6 +173,8 @@ export async function loadSplatLayer(ctx: LayerContext, def: LayerDef): Promise<
       ctx.requestRender();
     },
     applyAlign(a, anchor) {
+      // remember the latest delta so setTransform (bake) can re-apply it
+      (this as any)._pendingAlign = a;
       // M = T(anchor + d) * R(yaw) * S(sx,1,sz) * T(-anchor), composed with the
       // manifest transform (the pure vertical lift). Setting root.matrixAutoUpdate
       // off via matrix composition keeps this exact and cheap (uniform writes).

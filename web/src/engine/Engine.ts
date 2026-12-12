@@ -163,7 +163,11 @@ export class Engine {
   }
 
   setLayerTransform(def: LayerDef): void {
-    this.layers.get(def.id)?.setTransform(def);
+    // Hand the current live delta to setTransform so a bake (register
+    // change) re-applies it on the new base -- no visual snap.
+    const l: any = this.layers.get(def.id);
+    if (l) { l._pendingAlign = this.filter.align?.[def.id]; }
+    l?.setTransform(def);
     this.requestRender();
   }
 
@@ -248,6 +252,7 @@ export class Engine {
       // identity so its delta un-applies -- previously it was skipped and
       // the last delta stuck forever.
       const one = a[l.def.id] ?? a.__default__ ?? IDENTITY;
+      (l as any)._pendingAlign = one;
       l.applyAlign?.(one, this.alignAnchor);
     }
     this.requestRender();
