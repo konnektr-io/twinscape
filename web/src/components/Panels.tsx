@@ -175,11 +175,14 @@ function composedRegister(layer: LayerDef, a: SplatAlign): any {
     translation: [+d[0].toFixed(4), +d[1].toFixed(4)],
   };
   if (sy !== 1) out.scaleY = sy;
-  // Y fold must match the render: live = Mdelta * BASE with Mdelta scaling
-  // about anchorY=-1.7 and BASE scaling about y=0 (register translationY is
-  // an absolute offset). ty_total = sy_u*ty_b + ay*(1-sy_u) + dy.
+  // Y fold must match the render: live = Mdelta * Lift * Reg_b, and the
+  // saved register renders as Lift * Reg_total -- the manifest lift L
+  // (layer.transform.translation[1], the +1.15) sits BETWEEN them, so it
+  // must be folded too: ty_total = sy_u*ty_b + ay*(1-sy_u) + dy + (sy_u-1)*L.
   const tyb = Number(reg.translationY ?? 0);
-  const ty = +(((a.scaleY ?? 1) * tyb) + (-1.7) * (1 - (a.scaleY ?? 1)) + a.translation[1]).toFixed(4);
+  const liftY = Number((layer.transform as any)?.translation?.[1] ?? 0);
+  const ty = +(((a.scaleY ?? 1) * tyb) + (-1.7) * (1 - (a.scaleY ?? 1)) + a.translation[1]
+    + ((a.scaleY ?? 1) - 1) * liftY).toFixed(4);
   if (ty !== 0) out.translationY = ty;
   return out;
 }
