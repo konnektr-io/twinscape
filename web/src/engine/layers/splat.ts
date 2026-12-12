@@ -38,9 +38,9 @@ export async function loadSplatLayer(ctx: LayerContext, def: LayerDef): Promise<
   // leaves rotated gaussians unrotated -- at a -14deg bake yaw that smears
   // every elongated splat sideways (the "super blurry" report). Set
   // build.options.registerBaked: true to bake instead (legacy path).
-  const reg: any = def.build?.options?.register;
   const bakeReg = (def.build?.options as any)?.registerBaked === true;
-  const applyRuntimeRegister = () => {
+  const applyRuntimeRegister = (regIn?: any) => {
+    const reg: any = regIn ?? def.build?.options?.register;
     if (!reg || bakeReg) return;
     const sxb = Number(reg.scaleX ?? reg.scale ?? 1), szb = Number(reg.scaleZ ?? reg.scale ?? 1);
     let Ab: number[][];
@@ -158,7 +158,7 @@ export async function loadSplatLayer(ctx: LayerContext, def: LayerDef): Promise<
     },
     setTransform(d) {
       applyTransform(root, d);
-      applyRuntimeRegister();
+      applyRuntimeRegister((d.build?.options as any)?.register);
       ctx.requestRender();
     },
     applyFilter(f) {
@@ -191,7 +191,12 @@ export async function loadSplatLayer(ctx: LayerContext, def: LayerDef): Promise<
         ? (root as any)._regBase.clone()
         : new THREE.Matrix4().compose(root.position, root.quaternion, root.scale);
       root.matrixAutoUpdate = false;
-      root.matrix.multiplyMatrices(base, m);
+      // Scene-frame delta (v0.1.18): root = Mdelta * BASE -- the delta maps
+      // the already-registered cloud within the site frame, so scale x only
+      // stretches site X, scale y only height, yaw spins about site Y.
+      // (Previously BASE * Mdelta stretched in the cloud's own rotated
+      // frame: every slider visibly affected every axis.)
+      root.matrix.multiplyMatrices(m, base);
       root.matrixWorldNeedsUpdate = true;
       ctx.requestRender();
     },
