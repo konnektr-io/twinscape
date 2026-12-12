@@ -235,7 +235,11 @@ export class Engine {
   }
 
   /** Manual alignment delta for splat layers, applied about `anchor` (site frame). */
-  private alignAnchor = new THREE.Vector3(-1.02, 0, 0.34);
+  // Anchor at the column, at the capture's mid-height (~y -1.7 after lift):
+  // scaleY then stretches the cloud about its own middle instead of ALSO
+  // translating it vertically (about y=0, scaleY moved the floor by
+  // (sy-1)*1.7m -- "y also scales horizontally/vertically" coupling).
+  private alignAnchor = new THREE.Vector3(-1.02, -1.7, 0.34);
   setAlign(a: Record<string, import("../types").SplatAlign>): void {
     this.filter = { ...this.filter, align: a };
     const IDENTITY: import("../types").SplatAlign = { translation: [0, 0, 0], yawDeg: 0, scaleX: 1, scaleY: 1, scaleZ: 1 };

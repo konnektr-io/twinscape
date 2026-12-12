@@ -14,7 +14,11 @@ export async function loadSplatLayer(ctx: LayerContext, def: LayerDef): Promise<
   const t0 = performance.now();
   ctx.report({ phase: "loading" });
   if (!spark) {
-    spark = new SparkRenderer({ renderer: ctx.renderer, onDirty: () => ctx.requestRender() } as any);
+    // Sharpness: Spark's defaults (blurAmount 0.3, LOD on) wash this capture
+    // out -- at studio zoom the softened LOD instances read as directional
+    // smear. 399k splats render fine unfiltered on desktop GPUs.
+    spark = new SparkRenderer({ renderer: ctx.renderer, onDirty: () => ctx.requestRender(),
+      blurAmount: 0, preBlurAmount: 0, enableLod: false, lodInflate: false, focalAdjustment: 1 } as any);
     // Spark draws through this object: if it is culled, every splat vanishes.
     spark.frustumCulled = false;
     ctx.three.add(spark);
