@@ -166,7 +166,7 @@ export class Engine {
     // Hand the current live delta to setTransform so a bake (register
     // change) re-applies it on the new base -- no visual snap.
     const l: any = this.layers.get(def.id);
-    if (l) { l._pendingAlign = this.filter.align?.[def.id]; }
+    if (l) { l._pendingAlign = this.filter.align?.[def.id]; l._alignAnchor = this.alignAnchor; }
     l?.setTransform(def);
     this.requestRender();
   }
