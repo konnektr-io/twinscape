@@ -136,16 +136,14 @@ function LayerDetail({ layer }: { layer: LayerDef }) {
 
 /**
  * Compose the user's live delta with this layer's runtime register into one
- * register block. ORDER MATTERS and was wrong until v0.1.17: the engine
- * renders root = BASE * Mdelta (the delta is applied to the asset FIRST,
- * the manifest register maps it to the scene), so in XZ:
- *   At = Ab . Au,  dt = Ab . du + db
+ * register block. The engine renders root = Mdelta * BASE (scene-frame
+ * delta, v0.1.18), so in XZ:  At = Au . Ab,  dt = Au . db + du
  * (Ab = manifest register, bake convention R(yaw)*diag; Au = three.js
  * rotationY(yaw_u)*diag(scale_u) in (x,z) basis [[c, s], [-s, c]]*diag.)
- * The panel previously emitted Au . Ab -- different by up to ~0.5 m at the
- * far corner for a -15deg delta, which is why every copied JSON baked to
- * something else than what was dialled in. The "bake register" button now
- * saves this exact block through the scene API; no copy-paste hand-off.
+ * Scene-frame means each slider acts in site axes only: scale x stretches
+ * site X, scale y height, yaw spins about site Y. (v0.1.14-17 rendered
+ * BASE * Mdelta and the panel composed the other order -- both the
+ * coupling complaints and the "bake comes out different" were that.)
  */
 function composedRegister(layer: LayerDef, a: SplatAlign): any {
   const reg = (layer.build?.options?.register ?? {}) as any;
@@ -163,12 +161,12 @@ function composedRegister(layer: LayerDef, a: SplatAlign): any {
   const sau = (a.yawDeg * Math.PI) / 180, cau = Math.cos(sau), sau_s = Math.sin(sau);
   const Au = [[cau * a.scaleX, sau_s * a.scaleZ], [-sau_s * a.scaleX, cau * a.scaleZ]] as const;
   const At = [
-    [Ab[0][0] * Au[0][0] + Ab[0][1] * Au[1][0], Ab[0][0] * Au[0][1] + Ab[0][1] * Au[1][1]],
-    [Ab[1][0] * Au[0][0] + Ab[1][1] * Au[1][0], Ab[1][0] * Au[0][1] + Ab[1][1] * Au[1][1]],
+    [Au[0][0] * Ab[0][0] + Au[0][1] * Ab[1][0], Au[0][0] * Ab[0][1] + Au[0][1] * Ab[1][1]],
+    [Au[1][0] * Ab[0][0] + Au[1][1] * Ab[1][0], Au[1][0] * Ab[0][1] + Au[1][1] * Ab[1][1]],
   ] as const;
   const d = [
-    Ab[0][0] * a.translation[0] + Ab[0][1] * a.translation[2] + dx0,
-    Ab[1][0] * a.translation[0] + Ab[1][1] * a.translation[2] + dz0,
+    Au[0][0] * dx0 + Au[0][1] * dz0 + a.translation[0],
+    Au[1][0] * dx0 + Au[1][1] * dz0 + a.translation[2],
   ];
   const sy = +((a.scaleY ?? 1) * syb).toFixed(4);
   const out: any = {
@@ -216,7 +214,7 @@ export function AlignControls({ layer }: { layer: LayerDef }) {
       useStore.getState().markSaved(s);
       const rest = { ...useStore.getState().alignByLayer }; delete rest[layer.id];
       useStore.getState().set({ alignByLayer: rest });
-      setBakeMsg("baked ✓ — live delta cleared, register saved (reload to re-read)");
+      setBakeMsg("baked ✓ — register saved and applied live");
     } catch (e) {
       setBakeMsg(`bake failed: ${e}`);
     } finally { setBaking(false); }
@@ -233,7 +231,7 @@ export function AlignControls({ layer }: { layer: LayerDef }) {
   );
   return (
     <div className="space-y-1.5 border-t border-slate-800 pt-2 text-[11px] text-slate-400" data-testid={`align-${layer.id}`}>
-      <div className="text-slate-500">align this splat (live, about the column anchor) — dial it in, then “bake register” saves it permanently. Note: scale x/z stretch in the cloud's own rotated frame (they read coupled vs the room); scale y (vert) only stretches height.</div>
+      <div className="text-slate-500">align this splat (live, about the column anchor, in site axes: scale x = east-west, scale z = north-south, scale y = height) — dial it in, then “bake register” saves it permanently and re-registers live.</div>
       {slider("move x (m)", align.translation[0], -5, 5, 0.05, (v) => v.toFixed(2), (v) => setT(0, v), `align-${layer.id}-x`)}
       {slider("move z (m)", align.translation[2], -5, 5, 0.05, (v) => v.toFixed(2), (v) => setT(2, v), `align-${layer.id}-z`)}
       {slider("height y (m)", align.translation[1], -1.5, 1.5, 0.05, (v) => v.toFixed(2), (v) => setT(1, v), `align-${layer.id}-y`)}

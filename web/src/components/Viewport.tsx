@@ -72,7 +72,11 @@ export function Viewport() {
         if (s.scene !== prev.scene && s.scene && prev.scene)
           for (const l of s.scene.layers) {
             const old = prev.scene.layers.find((x) => x.id === l.id);
-            if (old && JSON.stringify(old.transform) !== JSON.stringify(l.transform)) e.setLayerTransform(l);
+            // transform edits AND register bakes must re-apply live; the
+            // register lives in build.options, so compare both.
+            if (old && (JSON.stringify(old.transform) !== JSON.stringify(l.transform) ||
+                        JSON.stringify(old.build?.options?.register) !== JSON.stringify(l.build?.options?.register)))
+              e.setLayerTransform(l);
           }
       }),
     [],
